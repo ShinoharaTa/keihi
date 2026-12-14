@@ -406,7 +406,8 @@ export function createFreeeProvider(opts: FreeeProviderOptions): FreeeProvider {
         name: str(x.name) ?? '',
         lastBalance: num(x.last_balance),
         syncStatus: str(x.sync_status),
-        lastSyncedAt: str(x.last_synced_at),
+        // freee は時差をコロン無し（+0900）で返す。ブラウザによっては解釈できないので、ISO 8601 の拡張形式（+09:00）にそろえる。
+        lastSyncedAt: str(x.last_synced_at)?.replace(/([+-]\d{2})(\d{2})$/, '$1:$2') ?? null,
       }));
     },
 
