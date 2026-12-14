@@ -329,6 +329,23 @@ describe('syncBank', () => {
     assert.equal(getSyncStatus(db, csv.id), null);
   });
 
+  test('連携の状態を保存できなくても、同期は失敗にしない（errors に積まない。残高と明細は保存済み）', async () => {
+    fake.setWalletableBalance('bank_account', 2, 51000);
+    fake.setWalletableSync('bank_account', 2, { syncStatus: 'success', lastSyncedAt: '2026-11-06T09:00:00.000+09:00' });
+    db.exec(`CREATE TEMP TRIGGER fail_link BEFORE UPDATE OF remote_sync_status ON main.sync_status BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    try {
+      const r = await sync();
+      assert.deepEqual(r.errors, []);
+      assert.equal(r.balances, 1);
+      const s = getSyncStatus(db, bankId());
+      assert.equal(s?.remote_sync_status ?? null, null);
+      assert.equal(s?.last_error ?? null, null);
+      assert.ok(s?.last_ok_at);
+    } finally {
+      db.exec('DROP TRIGGER fail_link');
+    }
+  });
+
   test('ほかの失敗は口座の last_error に書いて次の口座に進む', async () => {
     addBankTxns(1);
     fake.failNext('server'); // 先頭のカードの 1 回目

@@ -22,6 +22,7 @@ import { appendAudit } from '../audit.ts';
 import { addDays, addMonths, todayInTokyo } from '../calendar/businessDays.ts';
 import { tx, type Db } from '../db/index.ts';
 import { enqueue } from '../jobs/queue.ts';
+import { log } from '../log.ts';
 import { BudgetExceededError } from '../providers/freee/budget.ts';
 import { ProviderError, type BankTxn, type Provider, type WalletableBalance, type WalletableType } from '../providers/types.ts';
 import { normalizeVendor } from '../vendors/normalize.ts';
@@ -297,12 +298,13 @@ export async function syncBank(db: Db, o: SyncBankOptions): Promise<SyncBankResu
     else if (e instanceof ProviderError && e.kind === 'auth_invalid_grant') throw e;
     else res.errors.push({ account_id: null, error: message(e).slice(0, 500) });
   }
-  // 残高と別に書く（失敗しても残高と明細の結果は変えない。残高の失敗と同じく errors に積む）。
+  // 残高と別に書く。失敗しても残高と明細の結果は変えず、errors にも積まない（積むとジョブが失敗扱いになり、
+  // 明細の取得ごと再試行される。表示用の値なので、次の同期で書ければよい）。warn だけ出す。
   if (ws) {
     try {
       saveLinkStatus(db, o, ws);
     } catch (e) {
-      res.errors.push({ account_id: null, error: message(e).slice(0, 500) });
+      log.warn('sync_bank: 口座の連携状態を保存できない', { error: message(e).slice(0, 500) });
     }
   }
   return res;
