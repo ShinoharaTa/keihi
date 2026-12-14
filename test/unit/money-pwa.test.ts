@@ -78,6 +78,8 @@ import {
   nextTag,
   nextUnset,
   needsSettlement,
+  linkStatusLabel,
+  linkStopped,
   noIncome,
   notableDiff,
   notices,
@@ -382,6 +384,19 @@ describe('ホームの純関数', () => {
     assert.equal(needsSettlement(noPattern), true);
     assert.equal(needsSettlement({ ...bareCard, active: false }), false);
     assert.equal(needsSettlement(account()), false);
+  });
+  test('freee の口座連携の状態のラベルと、止まっているかの判定', () => {
+    assert.deepEqual(
+      ['success', 'syncing', 'disabled', 'unsupported', 'token_refresh_error', 'other_error', 'new_status'].map(linkStatusLabel),
+      ['正常', '取得中', '自動連携なし', '連携対象外', '再認証が必要', 'エラー', 'new_status'],
+    );
+    assert.equal(linkStatusLabel(null), null);
+    assert.equal(linkStatusLabel(undefined), null, '古いサーバーの応答（キーが無い）は表示しない');
+    assert.equal(linkStatusLabel('toString'), 'toString', 'Object の継承したキーはラベルにしない');
+    assert.deepEqual(
+      ['token_refresh_error', 'other_error', 'success', 'syncing', 'disabled', 'unsupported', 'new_status', null, undefined].map(linkStopped),
+      [true, true, false, false, false, false, false, false, false],
+    );
   });
   test('一覧の件数は集計外を除き、上限まで返ったか次があれば返った件数に +', () => {
     const c = pageCount({ items: [txn({ tag: 'unset' }), txn({ id: 'x', tag: 'unset', excluded: true })], next_cursor: null }, 100);

@@ -324,6 +324,18 @@ describe('src/bank/repo.ts', () => {
     assert.equal(getSyncStatus(db, acc), null);
     updateSyncStatus(db, acc, { lastSyncAt: now, lastError: 'invalid_grant' });
     const s = updateSyncStatus(db, acc, { lastOkAt: later, lastError: null, backfillDoneUntil: '2026-08-01' });
-    assert.deepEqual({ ...s }, { account_id: acc, last_sync_at: now, last_ok_at: later, last_error: null, last_csv_at: null, backfill_done_until: '2026-08-01' });
+    assert.deepEqual({ ...s }, {
+      account_id: acc,
+      last_sync_at: now,
+      last_ok_at: later,
+      last_error: null,
+      last_csv_at: null,
+      backfill_done_until: '2026-08-01',
+      remote_sync_status: null,
+      remote_last_synced_at: null,
+      remote_checked_at: null,
+    });
+    const r = updateSyncStatus(db, acc, { remoteSyncStatus: 'disabled', remoteLastSyncedAt: null, remoteCheckedAt: later });
+    assert.deepEqual([r.last_ok_at, r.remote_sync_status, r.remote_last_synced_at, r.remote_checked_at], [later, 'disabled', null, later]);
   });
 });

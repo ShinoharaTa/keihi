@@ -141,7 +141,9 @@ export type WalletableType = 'bank_account' | 'credit_card' | 'wallet';
 export type Walletable = { id: number; type: WalletableType; name: string };
 export type Masters = { accountItems: AccountItem[]; taxCodes: TaxCode[]; walletables: Walletable[] };
 // 口座の残高（freee の walletables?with_balance=true の last_balance）。無ければ null。
-export type WalletableBalance = Walletable & { lastBalance: number | null };
+// syncStatus は自動連携の状態（with_sync_status=true の sync_status。success / disabled / syncing / token_refresh_error /
+// unsupported / other_error）、lastSyncedAt は最終同期成功日時（with_last_synced_at=true の last_synced_at、ISO 8601）。無ければ null。
+export type WalletableBalance = Walletable & { lastBalance: number | null; syncStatus: string | null; lastSyncedAt: string | null };
 
 // ---- 明細とルール（M6） ----
 

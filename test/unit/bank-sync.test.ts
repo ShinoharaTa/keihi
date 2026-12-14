@@ -2,6 +2,7 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { verifyAudit } from '../../src/audit.ts';
+import { createCsvAccount } from '../../src/bank/accounts.ts';
 import { addBankTxnSource, getAccountByWalletable, getSyncStatus, insertBankTxn, latestTxnDate, listAccounts, updateAccountSettings } from '../../src/bank/repo.ts';
 import { enqueueSyncBank, MANUAL_SYNC_INTERVAL_MS, planRanges, syncBank } from '../../src/bank/sync.ts';
 import { openDb, type Db } from '../../src/db/index.ts';
@@ -305,6 +306,27 @@ describe('syncBank', () => {
     assert.equal(r.balances, 1);
     const rows = db.prepare('SELECT account_id, as_of_date, balance, source FROM account_balances').all();
     assert.deepEqual(rows.map((x) => ({ ...x })), [{ account_id: bankId(), as_of_date: '2026-11-06', balance: 51000, source: 'freee_walletable' }]);
+  });
+
+  test('freee の自動連携の状態と最終同期成功日時を sync_status に書く（カードも。値が無ければ null で上書き、CSV の口座は触らない）', async () => {
+    const card = getAccountByWalletable(db, 'fake', 'credit_card:1')!;
+    const csv = createCsvAccount(db, { provider: 'fake', name: 'テストCSV', kind: 'bank' }, { user: null }, T0);
+    fake.setWalletableSync('bank_account', 2, { syncStatus: 'token_refresh_error', lastSyncedAt: '2026-11-01T08:00:00.000+09:00' });
+    fake.setWalletableSync('credit_card', 1, { syncStatus: 'success', lastSyncedAt: '2026-11-06T09:00:00.000+09:00' });
+    await sync();
+    const remote = (id: string) => {
+      const s = getSyncStatus(db, id);
+      return s && [s.remote_sync_status, s.remote_last_synced_at, s.remote_checked_at];
+    };
+    assert.deepEqual(remote(bankId()), ['token_refresh_error', '2026-11-01T08:00:00.000+09:00', T0.toISOString()]);
+    assert.deepEqual(remote(card.id), ['success', '2026-11-06T09:00:00.000+09:00', T0.toISOString()]);
+    assert.equal(getSyncStatus(db, csv.id), null);
+
+    const T1 = new Date('2026-11-07T03:00:00.000Z');
+    fake.setWalletableSync('bank_account', 2, { syncStatus: null, lastSyncedAt: null });
+    await sync(T1);
+    assert.deepEqual(remote(bankId()), [null, null, T1.toISOString()]);
+    assert.equal(getSyncStatus(db, csv.id), null);
   });
 
   test('ほかの失敗は口座の last_error に書いて次の口座に進む', async () => {

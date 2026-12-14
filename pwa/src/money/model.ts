@@ -70,7 +70,17 @@ export type Account = {
   card_settlement_account_id: string | null;
   card_settlement_pattern: string | null;
   active: boolean;
-  sync_status: { last_sync_at: string | null; last_ok_at: string | null; last_error: string | null; last_csv_at: string | null; backfill_done_until: string | null } | null;
+  sync_status: {
+    last_sync_at: string | null;
+    last_ok_at: string | null;
+    last_error: string | null;
+    last_csv_at: string | null;
+    backfill_done_until: string | null;
+    // freee 側の自動連携の状態・最終同期成功日時・それを最後に確かめた時刻（古いサーバーには無い。無ければ null 扱い）。
+    remote_sync_status?: string | null;
+    remote_last_synced_at?: string | null;
+    remote_checked_at?: string | null;
+  } | null;
   latest_balance: { as_of_date: string; balance: number; source: string } | null;
 };
 export type BankStatus = {
@@ -84,6 +94,10 @@ export type BankStatus = {
   last_error: string | null;
   last_csv_at: string | null;
   backfill_done_until: string | null;
+  // 古いサーバーには無い（無ければ null 扱い）。
+  remote_sync_status?: string | null;
+  remote_last_synced_at?: string | null;
+  remote_checked_at?: string | null;
 };
 
 export type Direction = 'in' | 'out';
@@ -618,6 +632,20 @@ export function pageCount(p: TxnPage, limit: number): { n: number; more: boolean
   return { n: p.items.filter((t) => !t.excluded).length, more: false };
 }
 export const countLabel = (c: { n: number; more: boolean }) => `${c.n}${c.more ? '+' : ''}`;
+
+// freee 側の口座の自動連携の状態（sync_status.remote_sync_status）の表示名。知らない値はそのまま、null（値なし・古いサーバー）は null（表示しない）。
+const LINK_STATUS_LABELS: Record<string, string> = {
+  success: '正常',
+  syncing: '取得中',
+  disabled: '自動連携なし',
+  unsupported: '連携対象外',
+  token_refresh_error: '再認証が必要',
+  other_error: 'エラー',
+};
+export const linkStatusLabel = (status: string | null | undefined): string | null =>
+  status == null ? null : Object.hasOwn(LINK_STATUS_LABELS, status) ? LINK_STATUS_LABELS[status] : status;
+// 自動連携が止まっている（freee が口座を取りに行けていない）状態か。
+export const linkStopped = (status: string | null | undefined): boolean => status === 'token_refresh_error' || status === 'other_error';
 
 // カードの引落元に選べる口座（銀行だけ）。
 export const settlementChoices = (accounts: Account[]) => accounts.filter((a) => a.kind === 'bank');

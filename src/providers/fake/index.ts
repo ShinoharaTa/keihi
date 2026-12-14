@@ -78,12 +78,16 @@ export type FakeProvider = Provider & {
   addBankTxn(txn: Omit<BankTxn, 'id'>): BankTxn;
   // listWalletables が返す残高（既定は null）。
   setWalletableBalance(type: WalletableType, id: number, balance: number | null): void;
+  // listWalletables が返す自動連携の状態と最終同期成功日時（既定は両方 null）。
+  setWalletableSync(type: WalletableType, id: number, sync: { syncStatus: string | null; lastSyncedAt: string | null }): void;
   readonly state: {
     receipts: Map<number, Receipt & { bytes: Buffer; sha256: string }>;
     deals: Map<number, Deal>;
     bankTxns: Map<number, BankTxn>;
     // `type:id` → 残高。
     balances: Map<string, number | null>;
+    // `type:id` → 自動連携の状態と最終同期成功日時。
+    syncs: Map<string, { syncStatus: string | null; lastSyncedAt: string | null }>;
     rules: Map<number, Rule>;
   };
 };
@@ -95,7 +99,7 @@ export function createFakeProvider(opts: { masters?: Masters } = {}): FakeProvid
   const calls: FakeCall[] = [];
   const pending: Pending[] = [];
   const seq = { receipt: 0, deal: 0, txn: 0, rule: 0, request: 0 };
-  const state: FakeProvider['state'] = { receipts: new Map(), deals: new Map(), bankTxns: new Map(), balances: new Map(), rules: new Map() };
+  const state: FakeProvider['state'] = { receipts: new Map(), deals: new Map(), bankTxns: new Map(), balances: new Map(), syncs: new Map(), rules: new Map() };
 
   const requestId = () => `fake-req-${++seq.request}`;
   const notFound = (what: string, id: number) => new ProviderError('client', `${what} ${id} が無い`, { status: 404, requestId: requestId() });
@@ -168,6 +172,10 @@ export function createFakeProvider(opts: { masters?: Masters } = {}): FakeProvid
 
     setWalletableBalance(type, id, balance) {
       state.balances.set(`${type}:${id}`, balance);
+    },
+
+    setWalletableSync(type, id, sync) {
+      state.syncs.set(`${type}:${id}`, { ...sync });
     },
 
     capabilities() {
@@ -280,7 +288,13 @@ export function createFakeProvider(opts: { masters?: Masters } = {}): FakeProvid
     },
 
     listWalletables() {
-      return run('listWalletables', [], () => masters.walletables.map((w) => ({ ...w, lastBalance: state.balances.get(`${w.type}:${w.id}`) ?? null })));
+      return run('listWalletables', [], () =>
+        masters.walletables.map((w) => {
+          const k = `${w.type}:${w.id}`;
+          const sync = state.syncs.get(k);
+          return { ...w, lastBalance: state.balances.get(k) ?? null, syncStatus: sync?.syncStatus ?? null, lastSyncedAt: sync?.lastSyncedAt ?? null };
+        }),
+      );
     },
 
     listBankTxns(q: ListBankTxnsQuery = {}) {

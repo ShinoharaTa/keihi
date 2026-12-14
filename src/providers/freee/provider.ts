@@ -399,12 +399,14 @@ export function createFreeeProvider(opts: FreeeProviderOptions): FreeeProvider {
 
     // 口座の残高（with_balance=true の last_balance）。
     async listWalletables(): Promise<WalletableBalance[]> {
-      const res = await call('listWalletables', 'GET', '/api/1/walletables', { query: cq({ with_balance: true }) });
+      const res = await call('listWalletables', 'GET', '/api/1/walletables', { query: cq({ with_balance: true, with_last_synced_at: true, with_sync_status: true }) });
       return arr(obj(res.json).walletables).map(obj).map((x) => ({
         id: num(x.id) ?? 0,
         type: str(x.type) as WalletableType,
         name: str(x.name) ?? '',
         lastBalance: num(x.last_balance),
+        syncStatus: str(x.sync_status),
+        lastSyncedAt: str(x.last_synced_at),
       }));
     },
 

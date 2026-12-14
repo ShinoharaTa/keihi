@@ -174,7 +174,16 @@ export function accountView(db: Db, a: MoneyAccountRow): AccountView {
     include_in_cashflow: a.include_in_cashflow === 1,
     active: a.active === 1,
     sync_status: s
-      ? { last_sync_at: s.last_sync_at, last_ok_at: s.last_ok_at, last_error: s.last_error, last_csv_at: s.last_csv_at, backfill_done_until: s.backfill_done_until }
+      ? {
+          last_sync_at: s.last_sync_at,
+          last_ok_at: s.last_ok_at,
+          last_error: s.last_error,
+          last_csv_at: s.last_csv_at,
+          backfill_done_until: s.backfill_done_until,
+          remote_sync_status: s.remote_sync_status,
+          remote_last_synced_at: s.remote_last_synced_at,
+          remote_checked_at: s.remote_checked_at,
+        }
       : null,
     latest_balance: b ? { as_of_date: b.as_of_date, balance: b.balance, source: b.source } : null,
   };
