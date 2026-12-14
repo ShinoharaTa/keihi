@@ -57,7 +57,13 @@ const bankId = () => getAccountByWalletable(db, 'fake', 'bank_account:2')!.id;
 
 describe('口座の API', () => {
   test('GET /api/accounts は sync_status と最新残高も返す', async () => {
-    updateSyncStatus(db, bankId(), { lastOkAt: T0.toISOString(), backfillDoneUntil: '2026-08-06' });
+    updateSyncStatus(db, bankId(), {
+      lastOkAt: T0.toISOString(),
+      backfillDoneUntil: '2026-08-06',
+      remoteSyncStatus: 'token_refresh_error',
+      remoteLastSyncedAt: '2026-11-01T08:00:00.000+09:00',
+      remoteCheckedAt: T0.toISOString(),
+    });
     appendBalance(db, { accountId: bankId(), asOfDate: '2026-11-06', balance: 51000, source: 'freee_walletable', now: T0.toISOString() });
     const r = await req('/api/accounts');
     assert.equal(r.status, 200);
@@ -68,7 +74,16 @@ describe('口座の API', () => {
     ]);
     assert.equal(accounts[0].sync_status, null);
     assert.equal(accounts[0].latest_balance, null);
-    assert.deepEqual(accounts[1].sync_status, { last_sync_at: null, last_ok_at: T0.toISOString(), last_error: null, last_csv_at: null, backfill_done_until: '2026-08-06' });
+    assert.deepEqual(accounts[1].sync_status, {
+      last_sync_at: null,
+      last_ok_at: T0.toISOString(),
+      last_error: null,
+      last_csv_at: null,
+      backfill_done_until: '2026-08-06',
+      remote_sync_status: 'token_refresh_error',
+      remote_last_synced_at: '2026-11-01T08:00:00.000+09:00',
+      remote_checked_at: T0.toISOString(),
+    });
     assert.deepEqual(accounts[1].latest_balance, { as_of_date: '2026-11-06', balance: 51000, source: 'freee_walletable' });
   });
 
@@ -153,15 +168,36 @@ describe('同期の API', () => {
   });
 
   test('GET /api/bank/status と /api/status の bank', async () => {
-    updateSyncStatus(db, bankId(), { lastSyncAt: T0.toISOString(), lastOkAt: T0.toISOString(), backfillDoneUntil: '2026-08-06' });
+    updateSyncStatus(db, bankId(), {
+      lastSyncAt: T0.toISOString(),
+      lastOkAt: T0.toISOString(),
+      backfillDoneUntil: '2026-08-06',
+      remoteSyncStatus: 'success',
+      remoteLastSyncedAt: '2026-11-06T09:00:00.000+09:00',
+      remoteCheckedAt: T0.toISOString(),
+    });
     const card = getAccountByWalletable(db, 'fake', 'credit_card:1')!.id;
     updateSyncStatus(db, card, { lastSyncAt: T0.toISOString(), lastError: 'server(500): x' });
     const r = await req('/api/bank/status');
     assert.equal(r.status, 200);
     const { accounts } = (await r.json()) as { accounts: Record<string, unknown>[] };
     assert.deepEqual(accounts, [
-      { account_id: card, name: 'テストカード', kind: 'card', source: 'freee', active: true, last_sync_at: T0.toISOString(), last_ok_at: null, last_error: 'server(500): x', last_csv_at: null, backfill_done_until: null },
-      { account_id: bankId(), name: 'テスト銀行', kind: 'bank', source: 'freee', active: true, last_sync_at: T0.toISOString(), last_ok_at: T0.toISOString(), last_error: null, last_csv_at: null, backfill_done_until: '2026-08-06' },
+      { account_id: card, name: 'テストカード', kind: 'card', source: 'freee', active: true, last_sync_at: T0.toISOString(), last_ok_at: null, last_error: 'server(500): x', last_csv_at: null, backfill_done_until: null, remote_sync_status: null, remote_last_synced_at: null, remote_checked_at: null },
+      {
+        account_id: bankId(),
+        name: 'テスト銀行',
+        kind: 'bank',
+        source: 'freee',
+        active: true,
+        last_sync_at: T0.toISOString(),
+        last_ok_at: T0.toISOString(),
+        last_error: null,
+        last_csv_at: null,
+        backfill_done_until: '2026-08-06',
+        remote_sync_status: 'success',
+        remote_last_synced_at: '2026-11-06T09:00:00.000+09:00',
+        remote_checked_at: T0.toISOString(),
+      },
     ]);
     const s = (await (await req('/api/status')).json()) as { bank: unknown };
     assert.deepEqual(s.bank, { accounts: 2, last_ok_at: T0.toISOString(), errors: 1, latest_txn_date: null });

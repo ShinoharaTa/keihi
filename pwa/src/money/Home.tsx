@@ -15,6 +15,7 @@ import {
   failText,
   incomeAhead,
   incomePct,
+  linkStopped,
   mailAttention,
   mailAttentionText,
   md,
@@ -121,9 +122,13 @@ export function HomeView({ today, d, accounts, cats, go }: { today: string; d: H
   const next = d.upcoming[0] ?? null;
   const errors = d.status.filter((s) => s.last_error).length;
   const csv = accounts.filter((a) => a.active && a.source === 'csv');
+  const stopped = accounts.filter(
+    (a) => a.active && linkStopped(d.status.find((s) => s.account_id === a.id)?.remote_sync_status ?? a.sync_status?.remote_sync_status),
+  ).length;
   const acctLine = [
     `${accounts.filter((a) => a.active).length} 口座`,
     errors > 0 ? `同期エラー ${errors} 件` : null,
+    stopped > 0 ? `口座連携の停止 ${stopped} 件` : null,
     ...csv.map((a) => {
       const at = d.status.find((s) => s.account_id === a.id)?.last_csv_at ?? a.sync_status?.last_csv_at ?? null;
       return at ? `${a.name} の CSV は ${md(at.slice(0, 10))} が最後` : `${a.name} は CSV 未取り込み`;

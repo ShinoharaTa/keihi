@@ -20,6 +20,8 @@ import {
   csvRowError,
   failText,
   importSummary,
+  linkStatusLabel,
+  linkStopped,
   md,
   needsSettlement,
   settlementChoices,
@@ -215,14 +217,20 @@ export function AccountCard({
   const idp = `m-a-${a.id}`;
   const draft = edit ?? accountDraft(a);
   const dirty = Object.keys(accountPatch(a, draft)).length > 0;
+  // freee 側の自動連携の状態（CSV の口座には無い）。/api/bank/status が無ければ口座の sync_status から。
+  const remote = a.source === 'csv' ? null : (s?.remote_sync_status ?? a.sync_status?.remote_sync_status ?? null);
+  const remoteAt = s?.remote_last_synced_at ?? a.sync_status?.remote_last_synced_at ?? null;
+  const link = linkStatusLabel(remote);
+  const stopped = linkStopped(remote);
   const subs = [
     ACCOUNT_KIND_LABELS[a.kind] ?? a.kind,
     a.source === 'csv' ? (s?.last_csv_at ? `CSV · 最後の取り込み ${md(s.last_csv_at.slice(0, 10))}` : 'CSV · まだ取り込んでいません') : `同期 ${shortTime(s?.last_ok_at ?? null, today)}`,
+    link ? `freee 連携 ${link}${remoteAt ? ` · 最終取得 ${shortTime(remoteAt, today)}` : ''}` : null,
     s?.backfill_done_until ? `過去分 ${s.backfill_done_until.slice(0, 7)} まで済み` : null,
     a.active ? null : '無効',
   ].filter(Boolean);
   return (
-    <article class={fix || s?.last_error ? 'm-acct m-acct-warn' : 'm-acct'} aria-labelledby={`${idp}-name`}>
+    <article class={fix || s?.last_error || stopped ? 'm-acct m-acct-warn' : 'm-acct'} aria-labelledby={`${idp}-name`}>
       <button type="button" class="m-acct-head" aria-expanded={open} onClick={() => onOpen(!open)}>
         <span class="m-acct-icon">
           <Icon name={KIND_ICON[a.kind] ?? 'bank'} />
@@ -235,6 +243,7 @@ export function AccountCard({
               同期エラー: {s.last_error}（{shortTime(s.last_sync_at, today)}）
             </span>
           )}
+          {stopped && <span class="m-sub m-err">freee の口座連携が止まっています（{link}）。freee の「口座」画面で確認してください</span>}
         </span>
         <span class="m-acct-bal">
           {a.kind === 'card' && usage !== undefined ? (

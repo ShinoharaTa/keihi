@@ -80,6 +80,9 @@ export type SyncStatusRow = {
   last_error: string | null;
   last_csv_at: string | null;
   backfill_done_until: string | null;
+  remote_sync_status: string | null; // freee の自動連携の状態（walletables の sync_status）
+  remote_last_synced_at: string | null; // freee の最終同期成功日時（walletables の last_synced_at）
+  remote_checked_at: string | null; // 上の 2 つを最後に書いた時刻
 };
 
 // ---- money_accounts ----
@@ -408,6 +411,9 @@ export type SyncStatusPatch = {
   lastError?: string | null;
   lastCsvAt?: string | null;
   backfillDoneUntil?: string | null;
+  remoteSyncStatus?: string | null;
+  remoteLastSyncedAt?: string | null;
+  remoteCheckedAt?: string | null;
 };
 
 const SYNC_COLUMNS: Record<keyof SyncStatusPatch, string> = {
@@ -416,6 +422,9 @@ const SYNC_COLUMNS: Record<keyof SyncStatusPatch, string> = {
   lastError: 'last_error',
   lastCsvAt: 'last_csv_at',
   backfillDoneUntil: 'backfill_done_until',
+  remoteSyncStatus: 'remote_sync_status',
+  remoteLastSyncedAt: 'remote_last_synced_at',
+  remoteCheckedAt: 'remote_checked_at',
 };
 
 // 行が無ければ作り、渡したキーだけ書く。

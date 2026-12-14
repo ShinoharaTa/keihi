@@ -8,6 +8,8 @@
 //   freee_status は既知の値（1 / 2 / 3 / 4 / 6）だけを入れ、それ以外（5 など）は NULL にする（0005_bank.sql の CHECK）。
 // - 残高: 明細の後に listWalletables の last_balance を account_balances（source = freee_walletable、as_of_date = 今日）に追記する。
 //   カード・残高が無い口座は追記しない。予算で止まった実行では取らない。
+//   同じ応答の sync_status・last_synced_at を、walletable と対応する口座の sync_status.remote_*（と remote_checked_at = 今）に書く（issue #106）。
+//   この書き込みの失敗は残高の失敗と同じく errors に積むだけで、残高と明細の結果は変えない。
 // - 行ごとに確かめ、id が無い・date が YYYY-MM-DD でない・amount が正の整数でない行はその行だけ飛ばして数える（摘要は記録しない）。
 //   飛ばした件数は結果（skipped）と sync_status.last_error（`skipped N rows`）に出す。
 // - 1 口座 1 区間あたり最大 maxPages ページ（既定 MAX_PAGES_PER_RANGE = 50 = 5,000 件）。前のページと先頭の id が同じなら
@@ -20,8 +22,9 @@ import { appendAudit } from '../audit.ts';
 import { addDays, addMonths, todayInTokyo } from '../calendar/businessDays.ts';
 import { tx, type Db } from '../db/index.ts';
 import { enqueue } from '../jobs/queue.ts';
+import { log } from '../log.ts';
 import { BudgetExceededError } from '../providers/freee/budget.ts';
-import { ProviderError, type BankTxn, type Provider, type WalletableType } from '../providers/types.ts';
+import { ProviderError, type BankTxn, type Provider, type WalletableBalance, type WalletableType } from '../providers/types.ts';
 import { normalizeVendor } from '../vendors/normalize.ts';
 import {
   addBankTxnSource,
@@ -224,8 +227,7 @@ function notes(r: AccountSyncResult, maxPages: number): string | null {
 
 // 残高を追記する。追記した件数。
 // TODO(T303): 連携断で古い残高が今日付で入る。鮮度は sync_status.last_ok_at で判定する
-async function syncBalances(db: Db, o: SyncBankOptions): Promise<number> {
-  const ws = await o.provider.listWalletables();
+function saveBalances(db: Db, o: SyncBankOptions, ws: WalletableBalance[]): number {
   const today = todayInTokyo(o.now);
   const iso = o.now.toISOString();
   return tx(db, () => {
@@ -238,6 +240,19 @@ async function syncBalances(db: Db, o: SyncBankOptions): Promise<number> {
       n++;
     }
     return n;
+  });
+}
+
+// freee 側の自動連携の状態と最終同期成功日時を sync_status に書く（issue #106）。freee が返さなかった値は null で上書きする。
+// 対応する walletable が無い口座（CSV の口座など）は触らない。
+function saveLinkStatus(db: Db, o: SyncBankOptions, ws: WalletableBalance[]): void {
+  const iso = o.now.toISOString();
+  tx(db, () => {
+    for (const w of ws) {
+      const a = getAccountByWalletable(db, o.providerKind, `${w.type}:${w.id}`);
+      if (!a) continue;
+      updateSyncStatus(db, a.id, { remoteSyncStatus: w.syncStatus, remoteLastSyncedAt: w.lastSyncedAt, remoteCheckedAt: iso });
+    }
   });
 }
 
@@ -274,12 +289,23 @@ export async function syncBank(db: Db, o: SyncBankOptions): Promise<SyncBankResu
     }
   }
   if (res.stopped !== null) return res;
+  let ws: WalletableBalance[] | null = null;
   try {
-    res.balances = await syncBalances(db, o);
+    ws = await o.provider.listWalletables();
+    res.balances = saveBalances(db, o, ws);
   } catch (e) {
     if (isStop(e)) res.stopped = message(e);
     else if (e instanceof ProviderError && e.kind === 'auth_invalid_grant') throw e;
     else res.errors.push({ account_id: null, error: message(e).slice(0, 500) });
+  }
+  // 残高と別に書く。失敗しても残高と明細の結果は変えず、errors にも積まない（積むとジョブが失敗扱いになり、
+  // 明細の取得ごと再試行される。表示用の値なので、次の同期で書ければよい）。warn だけ出す。
+  if (ws) {
+    try {
+      saveLinkStatus(db, o, ws);
+    } catch (e) {
+      log.warn('sync_bank: 口座の連携状態を保存できない', { error: message(e).slice(0, 500) });
+    }
   }
   return res;
 }
@@ -308,12 +334,16 @@ export type BankStatusItem = {
   last_error: string | null;
   last_csv_at: string | null;
   backfill_done_until: string | null;
+  remote_sync_status: string | null;
+  remote_last_synced_at: string | null;
+  remote_checked_at: string | null;
 };
 
 export function bankStatus(db: Db): BankStatusItem[] {
   const rows = db
     .prepare(
-      `SELECT a.id, a.name, a.kind, a.source, a.active, s.last_sync_at, s.last_ok_at, s.last_error, s.last_csv_at, s.backfill_done_until
+      `SELECT a.id, a.name, a.kind, a.source, a.active, s.last_sync_at, s.last_ok_at, s.last_error, s.last_csv_at, s.backfill_done_until,
+              s.remote_sync_status, s.remote_last_synced_at, s.remote_checked_at
        FROM money_accounts a LEFT JOIN sync_status s ON s.account_id = a.id ORDER BY a.created_at, a.rowid`,
     )
     .all() as (Omit<BankStatusItem, 'account_id' | 'active'> & { id: string; active: number })[];
@@ -328,6 +358,9 @@ export function bankStatus(db: Db): BankStatusItem[] {
     last_error: r.last_error ?? null,
     last_csv_at: r.last_csv_at ?? null,
     backfill_done_until: r.backfill_done_until ?? null,
+    remote_sync_status: r.remote_sync_status ?? null,
+    remote_last_synced_at: r.remote_last_synced_at ?? null,
+    remote_checked_at: r.remote_checked_at ?? null,
   }));
 }
 

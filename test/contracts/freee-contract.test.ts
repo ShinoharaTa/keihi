@@ -90,9 +90,17 @@ describe('Provider の送るリクエスト', () => {
     assert.deepEqual(new Uint8Array(await (up.get('receipt') as Blob).arrayBuffer()), new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
     assert.equal(up.get('description'), 'kh-01TEST');
     assert.equal(up.has('receipt_metadatum_partner_name'), false);
-    // 口座の残高: with_balance=true を付け、last_balance を読む（無ければ null）。
-    assert.equal(env.mock.reqs.filter((r) => r.url.pathname === '/api/1/walletables').at(-1)!.url.searchParams.get('with_balance'), 'true');
-    assert.deepEqual(wallets.map((w) => [w.type, w.id, w.lastBalance]), [['credit_card', 1, null], ['bank_account', 2, 51000]]);
+    // 口座の残高と自動連携の状態: with_balance・with_last_synced_at・with_sync_status=true を付け、
+    // last_balance・sync_status・last_synced_at を読む（無ければ null）。
+    const wq = env.mock.reqs.filter((r) => r.url.pathname === '/api/1/walletables').at(-1)!.url.searchParams;
+    assert.deepEqual([wq.get('with_balance'), wq.get('with_last_synced_at'), wq.get('with_sync_status')], ['true', 'true', 'true']);
+    assert.deepEqual(
+      wallets.map((w) => [w.type, w.id, w.lastBalance, w.syncStatus, w.lastSyncedAt]),
+      [
+        ['credit_card', 1, null, null, null],
+        ['bank_account', 2, 51000, 'success', '2026-10-31T09:00:00.000+09:00'],
+      ],
+    );
     // 明細: モックの応答が定義に合い、残高（カードは null）・状態・未消込額・ルールの当たりを読む。
     assert.deepEqual(WALLET_TXNS.flatMap((t, i) => validate(CONTRACT.components.schemas.wallet_txn, t, `wallet_txns[${i}]`)), []);
     assert.deepEqual(

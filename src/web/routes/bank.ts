@@ -8,7 +8,8 @@
 //         / 413 {error: too_large, max_bytes}。取り込みの後に振替を検出する（[bank] transfer_window_days）。
 //   GET   /api/accounts/:id/imports → 200 {imports: [{id, imported_at, file_name, parser_id, rows_total, rows_new, rows_merged, rows_error}]} / 404
 //   POST  /api/bank/sync      → 200 {job_id, created}（今すぐ同期。未完了の sync_bank があるか、前回積んでから 10 分以内なら積まない）
-//   GET   /api/bank/status    → 200 {accounts: [{account_id, name, kind, source, active, last_sync_at, last_ok_at, last_error, last_csv_at, backfill_done_until}]}
+//   GET   /api/bank/status    → 200 {accounts: [{account_id, name, kind, source, active, last_sync_at, last_ok_at, last_error, last_csv_at, backfill_done_until,
+//                                   remote_sync_status, remote_last_synced_at, remote_checked_at}]}
 //   GET   /api/bank_txns      ?from&to（YYYY-MM-DD）&account_id&tag&category&side&amount_min&amount_max&q&excluded（0|1）&vendor_key
 //         &receipt（matched|pending_review|candidate|waiting）&cursor&limit（1〜100、既定 100）
 //         → 200 {items: [TxnView], next_cursor: string | null} / 400（T110。src/bank/summary.ts。category=none は未分類）
