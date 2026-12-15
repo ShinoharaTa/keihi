@@ -12,7 +12,7 @@ import { runUntilEmpty } from '../../src/jobs/worker.ts';
 import { applyMasterItems } from '../../src/masters/sync.ts';
 import { createFakeProvider, type FakeProvider } from '../../src/providers/fake/index.ts';
 import { createSendDealHandler } from '../../src/worker/handlers/send.ts';
-import type { TaxResolver } from '../../src/deals/builder.ts';
+import { remoteRefNumber, type TaxResolver } from '../../src/deals/builder.ts';
 import { addDocument, addReview, markUploaded, openTestDb, T0 } from './deals-helpers.ts';
 import { makeEnv } from '../contracts/mock.ts';
 
@@ -175,7 +175,10 @@ describe('send_deal', () => {
     assert.deepEqual(await runAt(0), { done: 1, failed: 0 });
     assert.deepEqual(methods(), ['createExpenseDeal:ok']);
     const d = fake.state.deals.get(1)!;
-    assert.equal(d.refNumber, `kh-${doc}`);
+    // freee の管理番号は 20 文字まで。手元の ref_number（kh-<書類 ID>）は長いので、短くした番号で送る。
+    assert.equal(d.refNumber, remoteRefNumber(`kh-${doc}`));
+    assert.ok(d.refNumber.length <= 20 && d.refNumber.startsWith('kh-'));
+    assert.equal(deal(doc).ref_number, `kh-${doc}`);
     assert.equal(d.settled, true);
     const sent = fake.calls.find((c) => c.method === 'createExpenseDeal')!.args[0] as { payments?: unknown };
     assert.deepEqual(sent.payments, [{ date: '2026-10-15', amount: 1100, fromWalletableType: 'wallet', fromWalletableId: 9 }]);
@@ -335,7 +338,7 @@ describe('send_deal', () => {
     fake.failNext('timeout', { butSucceed: true });
     enqueue(db, SEND, doc, { now: T0 });
     await runAt(0);
-    await fake.createExpenseDeal({ issueDate: '2026-10-15', refNumber: `kh-${doc}`, details: [{ accountItemId: 101, taxCode: 1, amount: 1100 }] });
+    await fake.createExpenseDeal({ issueDate: '2026-10-15', refNumber: remoteRefNumber(`kh-${doc}`), details: [{ accountItemId: 101, taxCode: 1, amount: 1100 }] });
     await runAt(1);
     const row = deal(doc);
     assert.equal(row.remote_deal_id, '1');
