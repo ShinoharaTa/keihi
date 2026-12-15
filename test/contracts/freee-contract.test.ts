@@ -98,7 +98,7 @@ describe('Provider の送るリクエスト', () => {
       wallets.map((w) => [w.type, w.id, w.lastBalance, w.syncStatus, w.lastSyncedAt]),
       [
         ['credit_card', 1, null, null, null],
-        ['bank_account', 2, 51000, 'success', '2026-10-31T09:00:00.000+09:00'],
+        ['bank_account', 2, 51000, 'success', '2026-10-31T09:00:00+09:00'], // freee の +0900 を +09:00 にそろえる
       ],
     );
     // 明細: モックの応答が定義に合い、残高（カードは null）・状態・未消込額・ルールの当たりを読む。
