@@ -157,7 +157,10 @@ export function createSendDealHandler(getDeps: () => SendDealDeps): Handler {
       }
       const reason = humanReason(e);
       if (reason) {
-        markNeedsAttention(db, row.id, reason, { error: msg, status: e instanceof ProviderError ? e.status : null }, now);
+        const detail: Record<string, unknown> = { error: msg, status: e instanceof ProviderError ? e.status : null };
+        // 拒否の理由（freee の検証のメッセージ）。直すのに要るので、要対応の詳細にだけ残す。
+        if (e instanceof ProviderError && e.remoteMessages.length) detail.remote_messages = [...e.remoteMessages];
+        markNeedsAttention(db, row.id, reason, detail, now);
         return; // 再送しない
       }
       if (isLastAttempt) markNeedsAttention(db, row.id, 'send_retries_exhausted', { error: msg, attempts: job.attempts + 1 }, now);
