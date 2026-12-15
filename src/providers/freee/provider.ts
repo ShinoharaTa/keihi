@@ -250,13 +250,12 @@ export function createFreeeProvider(opts: FreeeProviderOptions): FreeeProvider {
     }
   }
 
-  async function findPartnerId(name: string): Promise<number> {
+  // 名前が一致する取引先の ID。無ければ null（取引先は作らない。承認の無い書き込みをしない。#112）。
+  // 名前は個人情報になりうるので、ログやエラーのメッセージに入れない。
+  async function findPartnerId(name: string): Promise<number | null> {
     const list = await pages('createExpenseDeal', '/api/1/partners', { keyword: name }, 'partners', PAGE);
     const hit = list.map(obj).find((x) => x.name === name);
-    const id = hit ? num(hit.id) : null;
-    // 取引先は作らない（承認の無い書き込みをしない）。名前は個人情報になりうるのでメッセージに入れない。
-    if (id === null) throw new ProviderError('client', '指定の取引先が freee に無い');
-    return id;
+    return hit ? num(hit.id) : null;
   }
 
   async function fetchDeal(method: ProviderMethod, id: number): Promise<Obj> {
@@ -338,7 +337,11 @@ export function createFreeeProvider(opts: FreeeProviderOptions): FreeeProvider {
       if (input.payments?.length) {
         body.payments = input.payments.map((x) => ({ date: x.date, amount: x.amount, from_walletable_type: x.fromWalletableType, from_walletable_id: x.fromWalletableId }));
       }
-      if (input.partnerName !== undefined) body.partner_id = await findPartnerId(input.partnerName);
+      // freee に無い取引先は付けずに作る（店名は明細の備考に入っている。builder.ts）。
+      if (input.partnerName !== undefined) {
+        const partnerId = await findPartnerId(input.partnerName);
+        if (partnerId !== null) body.partner_id = partnerId;
+      }
       const res = await call('createExpenseDeal', 'POST', '/api/1/deals', { json: body });
       return dealFrom(obj(obj(res.json).deal));
     },
