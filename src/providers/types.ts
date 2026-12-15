@@ -108,6 +108,7 @@ export type CreateExpenseDealInput = {
   // 照合キー（freee の ref_number）。
   refNumber: string;
   details: DealDetail[];
+  // 取引先の名前。freee に同じ名前の取引先が無ければ付けずに作る（取引先は作らない）。
   partnerName?: string;
   receiptIds?: number[];
   payments?: DealPayment[];

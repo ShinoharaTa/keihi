@@ -8,6 +8,7 @@
 //   残りは事業主貸（税区分は対象外）にまとめて 1 行にする。
 // - 軽減税率の混在など、税率の区分ごとの内訳があれば行を分ける（内訳の税込額の和は合計と一致すること）。
 // - ref_number は照合キー kh-<document_id>（証憑の description と同じ）。
+// - 店名（vendor）があれば、各明細の備考（description）に入れる（freee に取引先が無くても店名が残る。#112）。
 // 入力は DB から独立した型（ReviewForDeal）。DB からの読み出しは loadReviewForDeal。
 import type { Db } from '../db/index.ts';
 import type { DealDetail, DealPayment } from '../providers/types.ts';
@@ -63,6 +64,16 @@ export function refNumber(documentId: string): string {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+// 明細の備考の上限（文字数）。公開 OpenAPI の deals の details[].description には上限の記載が無いので、
+// freee の他の自由入力の上限（250〜255 文字）の小さい方に合わせる。
+export const DETAIL_DESCRIPTION_MAX = 250;
+
+// 文字（コードポイント）単位で切る（サロゲートペアを割らない）。
+function detailDescription(vendor: string): string {
+  const cs = Array.from(vendor);
+  return cs.length > DETAIL_DESCRIPTION_MAX ? cs.slice(0, DETAIL_DESCRIPTION_MAX).join('') : vendor;
+}
+
 export function buildDeal(r: ReviewForDeal, opts: BuildOptions): DealDraft {
   if (!DATE.test(r.txnDate)) throw new DealBuildError(`取引日が不正: ${r.txnDate}`);
   if (!Number.isSafeInteger(r.amount) || r.amount <= 0) throw new DealBuildError(`金額が正の整数ではない: ${r.amount}`);
@@ -83,6 +94,10 @@ export function buildDeal(r: ReviewForDeal, opts: BuildOptions): DealDraft {
   }
   const details = [...business];
   if (privateAmount > 0) details.push({ accountItemId: opts.ownerDrawAccountItemId, taxCode: opts.outOfScopeTaxCode, amount: privateAmount });
+  if (r.vendor) {
+    const description = detailDescription(r.vendor);
+    for (const d of details) d.description = description;
+  }
 
   const draft: DealDraft = {
     refNumber: refNumber(r.documentId),

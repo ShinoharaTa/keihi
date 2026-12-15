@@ -14,6 +14,7 @@ import { createFakeProvider, type FakeProvider } from '../../src/providers/fake/
 import { createSendDealHandler } from '../../src/worker/handlers/send.ts';
 import type { TaxResolver } from '../../src/deals/builder.ts';
 import { addDocument, addReview, markUploaded, openTestDb, T0 } from './deals-helpers.ts';
+import { makeEnv } from '../contracts/mock.ts';
 
 const at = (min: number) => new Date(T0.getTime() + min * 60_000);
 const SEND = 'send_deal';
@@ -179,7 +180,7 @@ describe('send_deal', () => {
     const sent = fake.calls.find((c) => c.method === 'createExpenseDeal')!.args[0] as { payments?: unknown };
     assert.deepEqual(sent.payments, [{ date: '2026-10-15', amount: 1100, fromWalletableType: 'wallet', fromWalletableId: 9 }]);
     assert.deepEqual(d.receiptIds, [rid]);
-    assert.deepEqual(d.details, [{ accountItemId: 101, taxCode: 1, amount: 1100 }]);
+    assert.deepEqual(d.details, [{ accountItemId: 101, taxCode: 1, amount: 1100, description: 'テスト商店' }]);
     const row = deal(doc);
     assert.equal(row.state, 'receipt_linked');
     assert.equal(row.remote_deal_id, '1');
@@ -398,5 +399,23 @@ describe('send_deal', () => {
     await runAt(0);
     assert.equal(fake.state.deals.size, 1);
     assert.equal((db.prepare('SELECT count(*) n FROM deals').get() as { n: number }).n, 1);
+  });
+
+  test('freee に取引先が無くても partner_id なしで取引を作り deal_created。店名は明細の備考（freee の Provider とモック。#112）', async () => {
+    const env = await makeEnv(path.join(root, `freee-${n++}`), { start: T0 });
+    applyMasterItems(env.db, 'freee', 'account', [{ remoteId: '104', name: '事業主貸', data: {} }], T0.toISOString());
+    applyMasterItems(env.db, 'freee', 'walletable', [{ remoteId: 'wallet:9', name: '現金', data: { id: 9, type: 'wallet', name: '現金' } }], T0.toISOString());
+    const doc = addDocument(env.db);
+    addReview(env.db, doc, { amount: 1100, taxId: '1', vendor: 'ダミー未登録商店', prorationPct: 50 });
+    enqueue(env.db, SEND, doc, { now: T0 });
+    await runUntilEmpty(env.db, { send_deal: createSendDealHandler(() => ({ provider: env.provider, resolveTax })) }, { now: () => T0 });
+    const row = dealRowForDocument(env.db, doc, 'freee')!;
+    assert.equal(row.state, 'deal_created');
+    assert.equal(row.attention_reason, null);
+    const posts = env.mock.reqs.filter((r) => r.method === 'POST' && r.url.pathname === '/api/1/deals').map((r) => JSON.parse(String(r.body)));
+    assert.equal(posts.length, 1);
+    assert.equal('partner_id' in posts[0], false);
+    assert.deepEqual(posts[0].details.map((d: { description?: string }) => d.description), ['ダミー未登録商店', 'ダミー未登録商店']);
+    env.db.close();
   });
 });

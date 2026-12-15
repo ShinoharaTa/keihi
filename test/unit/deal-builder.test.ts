@@ -9,6 +9,7 @@ import { applyMasterItems } from '../../src/masters/sync.ts';
 import {
   buildDeal,
   DealBuildError,
+  DETAIL_DESCRIPTION_MAX,
   latestApprovedReview,
   parsePayment,
   resolveBuildOptions,
@@ -44,7 +45,7 @@ describe('buildDeal', () => {
   for (const [name, payment, want] of payments) {
     test(`支払手段 ${name}: ${want ? '決済済み（取引日・合計の payments）' : '未決済（payments を持たない）'}。明細は支払手段によらない`, () => {
       const d = buildDeal(base({ payment }), OPTS);
-      assert.deepEqual(d.details, [{ accountItemId: 101, taxCode: 1, amount: 1100 }]);
+      assert.deepEqual(d.details, [{ accountItemId: 101, taxCode: 1, amount: 1100, description: 'テスト商店' }]);
       assert.deepEqual(d.payments, want);
       assert.equal('payments' in d, want !== undefined);
       assert.deepEqual(d.payment, payment);
@@ -118,7 +119,8 @@ describe('buildDeal', () => {
     test(c.name, () => {
       const amount = c.lines.reduce((s, l) => s + l.amount, 0);
       const d = buildDeal(base({ amount, prorationPct: c.pct, taxLines: c.lines }), OPTS);
-      assert.deepEqual(d.details, c.want);
+      // 店名は事業主貸の行も含めて全部の明細の備考に入る。
+      assert.deepEqual(d.details, c.want.map((w) => ({ ...w, description: 'テスト商店' })));
       assert.equal(
         d.details.reduce((s, x) => s + x.amount, 0),
         amount,
@@ -144,6 +146,25 @@ describe('buildDeal', () => {
     const d = buildDeal(base({ vendor: null, receiptIds: [3, 3] }), OPTS);
     assert.equal('partnerName' in d, false);
     assert.deepEqual(d.receiptIds, [3]);
+  });
+
+  test('店名を各明細の備考に入れる。店名が無ければ備考を付けない（#112）', () => {
+    const d = buildDeal(base({ vendor: 'ダミー商店', prorationPct: 50 }), OPTS);
+    assert.deepEqual(d.details.map((x) => x.description), ['ダミー商店', 'ダミー商店']);
+    for (const vendor of [null, '']) {
+      const e = buildDeal(base({ vendor, prorationPct: 50 }), OPTS);
+      assert.equal(e.details.length, 2);
+      for (const x of e.details) assert.equal('description' in x, false);
+    }
+  });
+
+  test(`長すぎる店名は備考の上限（${DETAIL_DESCRIPTION_MAX} 文字）で切る。サロゲートペアを割らない`, () => {
+    const exact = 'あ'.repeat(DETAIL_DESCRIPTION_MAX);
+    assert.equal(buildDeal(base({ vendor: exact }), OPTS).details[0].description, exact);
+    const d = buildDeal(base({ vendor: `${'𠮷'.repeat(DETAIL_DESCRIPTION_MAX)}ダミー` }), OPTS);
+    assert.equal(d.details[0].description, '𠮷'.repeat(DETAIL_DESCRIPTION_MAX));
+    // 取引先の照合には切らない名前を使う。
+    assert.equal(d.partnerName, `${'𠮷'.repeat(DETAIL_DESCRIPTION_MAX)}ダミー`);
   });
 });
 

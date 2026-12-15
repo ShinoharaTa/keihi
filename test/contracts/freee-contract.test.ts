@@ -119,10 +119,43 @@ describe('Provider の送るリクエスト', () => {
       posts.map((b) => b.payments),
       [undefined, undefined, [{ date: '2026-10-01', amount: 1100, from_walletable_type: 'wallet', from_walletable_id: 9 }], [{ date: '2026-10-01', amount: 1100, from_walletable_type: 'private_account_item', from_walletable_id: 105 }]],
     );
+    // 取引先が freee にあれば partner_id を付ける。明細の備考は description で送る。
+    assert.deepEqual(posts.map((b) => b.partner_id), [undefined, 5, undefined, undefined]);
+    assert.equal(posts[0].details[0].description, 'x');
     // attachReceipts は details を全部送り直し、既存の証憑を残す。
     const put = JSON.parse(String(env.mock.reqs.find((r) => r.method === 'PUT' && r.url.pathname === '/api/1/deals/501')!.body));
     assert.deepEqual(put.receipt_ids, [7, 2]);
     assert.equal(put.details[0].id, 9001);
+    env.db.close();
+  });
+
+  test('取引先が freee に無ければ partner_id を付けずに取引を作る（取引先は作らない。#112）', async () => {
+    const env = await makeEnv(path.join(root, String(n++)));
+    const deal = await env.provider.createExpenseDeal({
+      issueDate: '2026-10-01',
+      refNumber: 'kh-REF5',
+      details: [{ accountItemId: 101, taxCode: 136, amount: 1100, description: 'ダミー未登録商店' }],
+      partnerName: 'ダミー未登録商店',
+    });
+    assert.equal(deal.refNumber, 'kh-REF5');
+    assert.deepEqual(env.mock.reqs.flatMap(checkRequest), []);
+    assert.equal(env.mock.reqs.some((r) => r.method === 'GET' && r.url.pathname === '/api/1/partners'), true);
+    assert.equal(env.mock.reqs.some((r) => r.method === 'POST' && r.url.pathname === '/api/1/partners'), false);
+    const post = JSON.parse(String(env.mock.reqs.find((r) => r.method === 'POST' && r.url.pathname === '/api/1/deals')!.body));
+    assert.equal('partner_id' in post, false);
+    assert.equal(post.details[0].description, 'ダミー未登録商店');
+    env.db.close();
+  });
+
+  test('取引先の検索が失敗したら取引を作らない（今までどおり）', async () => {
+    const env = await makeEnv(path.join(root, String(n++)), {
+      override: (r) => (r.url.pathname === '/api/1/partners' ? new Response('{}', { status: 500 }) : null),
+    });
+    await assert.rejects(
+      env.provider.createExpenseDeal({ issueDate: '2026-10-01', refNumber: 'kh-REF6', details: [{ accountItemId: 101, taxCode: 136, amount: 1100 }], partnerName: 'ダミー商店' }),
+      (e: Error & { kind?: string }) => e.kind === 'server',
+    );
+    assert.equal(env.mock.reqs.some((r) => r.method === 'POST' && r.url.pathname === '/api/1/deals'), false);
     env.db.close();
   });
 
