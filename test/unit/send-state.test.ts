@@ -418,4 +418,26 @@ describe('send_deal', () => {
     assert.deepEqual(posts[0].details.map((d: { description?: string }) => d.description), ['ダミー未登録商店', 'ダミー未登録商店']);
     env.db.close();
   });
+  test('freee が 400 で拒否したら、理由（errors[].messages）を要対応の詳細に残す。last_error には入れない', async () => {
+    const env = await makeEnv(path.join(root, `freee-${n++}`), {
+      start: T0,
+      override: (r) =>
+        r.method === 'POST' && r.url.pathname === '/api/1/deals'
+          ? new Response(JSON.stringify({ status_code: 400, errors: [{ type: 'status', messages: ['不正なリクエストです。'] }, { type: 'validation', messages: ['ダミーの検証メッセージ', 7] }] }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+          : null,
+    });
+    applyMasterItems(env.db, 'freee', 'account', [{ remoteId: '104', name: '事業主貸', data: {} }], T0.toISOString());
+    applyMasterItems(env.db, 'freee', 'walletable', [{ remoteId: 'wallet:9', name: '現金', data: { id: 9, type: 'wallet', name: '現金' } }], T0.toISOString());
+    const doc = addDocument(env.db);
+    addReview(env.db, doc, { amount: 1100, taxId: '1', vendor: 'ダミー未登録商店', prorationPct: 50 });
+    enqueue(env.db, SEND, doc, { now: T0 });
+    await runUntilEmpty(env.db, { send_deal: createSendDealHandler(() => ({ provider: env.provider, resolveTax })) }, { now: () => T0 });
+    const row = dealRowForDocument(env.db, doc, 'freee')!;
+    assert.equal(row.attention_reason, 'send_rejected');
+    const detail = JSON.parse(row.attention_detail_json!);
+    assert.equal(detail.status, 400);
+    assert.deepEqual(detail.remote_messages, ['不正なリクエストです。', 'ダミーの検証メッセージ']);
+    assert.doesNotMatch(row.last_error!, /検証メッセージ/);
+    env.db.close();
+  });
 });

@@ -6,6 +6,7 @@
 //   auth_invalid_grant を返す（`keihi freee auth` で戻す）。
 // - 送るボディの形は test/contracts/freee-openapi.json（公式の OpenAPI の抜き出し）に合わせる（契約テスト）。
 // - 例外のメッセージにはトークン・secret・freee の応答本文を入れない（ステータスと request_id だけ）。
+//   400 / 422 のときだけ、freee の errors[].messages（拒否の理由）を remoteMessages に写す（message とは別。要対応の表示用）。
 import path from 'node:path';
 import { addDays, todayInTokyo } from '../../calendar/businessDays.ts';
 import type { Db } from '../../db/index.ts';
@@ -161,6 +162,17 @@ const UPDATE_DETAIL_KEYS = [
   'segment_1_tag_id', 'segment_2_tag_id', 'segment_3_tag_id', 'description', 'vat',
 ] as const;
 
+// freee のエラー応答 {errors: [{type, messages: [...]}]} から文だけを取り出す（最大 5 件、各 200 文字）。
+function remoteMessagesOf(json: unknown): string[] {
+  const out: string[] = [];
+  for (const e of arr(obj(json).errors)) {
+    for (const m of arr(obj(e).messages)) {
+      if (typeof m === 'string' && m && out.length < 5) out.push(m.slice(0, 200));
+    }
+  }
+  return out;
+}
+
 function updateDetailFrom(x: unknown): Obj {
   const o = obj(x);
   const out: Obj = {};
@@ -232,6 +244,7 @@ export function createFreeeProvider(opts: FreeeProviderOptions): FreeeProvider {
       throw new ProviderError(kindOfStatus(res.status), `freee HTTP ${res.status}: ${httpMethod} ${p}${res.requestId ? ` req=${res.requestId}` : ''}`, {
         status: res.status,
         requestId: res.requestId,
+        remoteMessages: res.status === 400 || res.status === 422 ? remoteMessagesOf(res.json) : [],
       });
     }
     return res;

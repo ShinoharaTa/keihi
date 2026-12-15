@@ -32,13 +32,16 @@ export class ProviderError extends Error {
   readonly retryable: boolean;
   readonly status: number | null;
   readonly requestId: string | null;
-  constructor(kind: ProviderErrorKind, message: string, opts: { status?: number | null; requestId?: string | null } = {}) {
+  // 会計サービスが返した拒否の理由（検証のメッセージ）。message には入れない（ログに出さない）。要対応の詳細にだけ残す。
+  readonly remoteMessages: readonly string[];
+  constructor(kind: ProviderErrorKind, message: string, opts: { status?: number | null; requestId?: string | null; remoteMessages?: readonly string[] } = {}) {
     super(message);
     this.name = 'ProviderError';
     this.kind = kind;
     this.retryable = isRetryable(kind);
     this.status = opts.status ?? null;
     this.requestId = opts.requestId ?? null;
+    this.remoteMessages = opts.remoteMessages ?? [];
   }
 }
 
