@@ -21,6 +21,7 @@ import {
   latestApprovedReview,
   resolveBuildOptions,
   refNumber,
+  remoteRefNumber,
   reviewForDeal,
   taxResolver,
   type DealDraft,
@@ -116,7 +117,7 @@ export function createSendDealHandler(getDeps: () => SendDealDeps): Handler {
         let adopted = false;
         let duplicate = false;
         if (row.attempts > 0) {
-          const hits = await findDealsByRef(deps.provider, row.ref_number, row.issue_date);
+          const hits = await findDealsByRef(deps.provider, remoteRefNumber(row.ref_number), row.issue_date);
           if (hits.length > 0) {
             deal = hits[0];
             adopted = true;
@@ -131,7 +132,7 @@ export function createSendDealHandler(getDeps: () => SendDealDeps): Handler {
           countAttempt(db, row.id, now);
           deal = await deps.provider.createExpenseDeal({
             issueDate: sendDraft.issueDate,
-            refNumber: sendDraft.refNumber,
+            refNumber: remoteRefNumber(sendDraft.refNumber),
             details: sendDraft.details,
             partnerName: sendDraft.partnerName,
             receiptIds: nowReceipts.length ? nowReceipts : undefined,

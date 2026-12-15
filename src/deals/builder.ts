@@ -7,9 +7,10 @@
 // - 按分は 1 枚ごとに分ける（U4' の既定）。按分率（事業分の %）は review の値。事業分 = 行の金額 × 率 / 100 の切り捨て、
 //   残りは事業主貸（税区分は対象外）にまとめて 1 行にする。
 // - 軽減税率の混在など、税率の区分ごとの内訳があれば行を分ける（内訳の税込額の和は合計と一致すること）。
-// - ref_number は照合キー kh-<document_id>（証憑の description と同じ）。
+// - ref_number は照合キー kh-<document_id>（証憑の description と同じ）。freee には remoteRefNumber() で 20 文字以内にして送る。
 // - 店名（vendor）があれば、各明細の備考（description）に入れる（freee に取引先が無くても店名が残る。#112）。
 // 入力は DB から独立した型（ReviewForDeal）。DB からの読み出しは loadReviewForDeal。
+import { createHash } from 'node:crypto';
 import type { Db } from '../db/index.ts';
 import type { DealDetail, DealPayment } from '../providers/types.ts';
 import { toTaxCode } from '../ai/validate.ts';
@@ -60,6 +61,15 @@ export class DealBuildError extends Error {
 
 export function refNumber(documentId: string): string {
   return `kh-${documentId}`;
+}
+
+// freee に送る管理番号（ref_number）。freee は 20 文字までなので、deals.ref_number（kh-<書類 ID>、29 文字）は送れない。
+// kh- に続けて sha256 の先頭 17 文字（16 進）にする。書類 ID の先頭を切るだけだと、同じ時刻に続けて作った ID で重なる。
+// 送るときと、再送の前に一覧と照合するときの両方で、必ずこれを通す。
+export const REMOTE_REF_NUMBER_MAX = 20;
+export function remoteRefNumber(ref: string): string {
+  if (ref.length <= REMOTE_REF_NUMBER_MAX) return ref;
+  return `kh-${createHash('sha256').update(ref).digest('hex').slice(0, REMOTE_REF_NUMBER_MAX - 3)}`;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

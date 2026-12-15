@@ -17,6 +17,7 @@ import {
   type Payment,
   type ReviewForDeal,
   type TaxResolver,
+  remoteRefNumber,
 } from '../../src/deals/builder.ts';
 import type { DealPayment } from '../../src/providers/types.ts';
 import { addDocument, addReview, openTestDb } from './deals-helpers.ts';
@@ -290,5 +291,14 @@ describe('DB からの読み出し', () => {
     );
     assert.equal(resolveBuildOptions(db, 'freee', resolveTax, '2026-10-15', { kind: 'cash' }).cashWalletableId, 9);
     assert.equal(resolveBuildOptions(db, 'freee', resolveTax, '2026-10-15', { kind: 'owner' }).ownerLoanAccountItemId, 105);
+  });
+  test('freee に送る管理番号は 20 文字以内。短ければそのまま、長ければ kh- + ハッシュ。先頭が同じ ID でも重ならない', () => {
+    assert.equal(remoteRefNumber('kh-DOC1'), 'kh-DOC1');
+    const a = remoteRefNumber('kh-01HZZZZZZZZZZZZZZZZZZZZZZ1');
+    const b = remoteRefNumber('kh-01HZZZZZZZZZZZZZZZZZZZZZZ2');
+    assert.match(a, /^kh-[0-9a-f]{17}$/);
+    assert.equal(a.length, 20);
+    assert.notEqual(a, b);
+    assert.equal(a, remoteRefNumber('kh-01HZZZZZZZZZZZZZZZZZZZZZZ1'));
   });
 });
