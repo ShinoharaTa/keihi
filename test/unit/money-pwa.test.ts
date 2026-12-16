@@ -78,6 +78,8 @@ import {
   nextTag,
   nextUnset,
   needsSettlement,
+  LINK_STALE_MS,
+  linkCheckedNote,
   linkStatusLabel,
   linkStopped,
   noIncome,
@@ -397,6 +399,21 @@ describe('ホームの純関数', () => {
       ['token_refresh_error', 'other_error', 'success', 'syncing', 'disabled', 'unsupported', 'new_status', null, undefined].map(linkStopped),
       [true, true, false, false, false, false, false, false, false],
     );
+  });
+  test('連携の状態を確かめたのが 24 時間より前なら確かめた日を添え、新しい・値なし・不正な値なら添えない', () => {
+    const now = new Date('2026-12-16T12:00:00.000Z');
+    const ago = (h: number) => new Date(now.getTime() - h * 3600_000);
+    // 月日は端末の現地時刻（期待値も同じ方法で組み立てて、TZ に依存させない）。
+    const note = (d: Date) => `（確認 ${d.getMonth() + 1}/${d.getDate()}）`;
+    assert.equal(linkCheckedNote(ago(25).toISOString(), now), note(ago(25)));
+    assert.equal(linkCheckedNote(ago(23).toISOString(), now), null);
+    assert.equal(linkCheckedNote(new Date(now.getTime() - LINK_STALE_MS).toISOString(), now), null);
+    for (const v of [null, undefined, '', 'not-a-date']) assert.equal(linkCheckedNote(v, now), null);
+    // +09:00 付きの ISO も解釈する（2026-12-01T08:00+09:00 = 2026-11-30T23:00Z）。
+    const jst = '2026-12-01T08:00:00.000+09:00';
+    assert.equal(linkCheckedNote(jst, now), note(new Date('2026-11-30T23:00:00.000Z')));
+    // ゼロ埋めしない。
+    assert.match(linkCheckedNote(jst, now) ?? '', /^（確認 \d{1,2}\/\d{1,2}）$/);
   });
   test('一覧の件数は集計外を除き、上限まで返ったか次があれば返った件数に +', () => {
     const c = pageCount({ items: [txn({ tag: 'unset' }), txn({ id: 'x', tag: 'unset', excluded: true })], next_cursor: null }, 100);
