@@ -400,7 +400,7 @@ describe('ホームの純関数', () => {
       [true, true, false, false, false, false, false, false, false],
     );
   });
-  test('連携の状態を確かめたのが 24 時間より前なら確かめた日を添え、新しい・値なし・不正な値なら添えない', () => {
+  test('連携の状態を確かめたのが 36 時間より前なら確かめた日を添え、新しい・値なし・不正な値なら添えない', () => {
     const now = new Date('2026-12-16T12:00:00.000Z');
     const ago = (h: number) => new Date(now.getTime() - h * 3600_000);
     // 月日は端末の現地時刻（期待値も同じ方法で組み立てて、TZ に依存させない）。
