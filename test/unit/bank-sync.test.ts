@@ -282,7 +282,8 @@ describe('syncBank', () => {
   });
 
   test('摘要の文字列は audit_log・sync_status のどこにも出ない', async () => {
-    const SECRET = 'ヒミツ摘要QZX';
+    // ASCII の部分は I・O・U・L だけ（ULID の Crockford Base32 にも 16 進にも無い文字。偶然の一致を避ける。#109）
+    const SECRET = 'ヒミツ摘要IOULIOUL';
     fake.addBankTxn({ walletableType: 'bank_account', walletableId: 2, date: '2026-10-01', amount: 100, entrySide: 'expense', description: SECRET, balance: null, status: 1, dueAmount: 100, ruleMatched: false });
     const bad = { walletableType: 'bank_account', walletableId: 2, entrySide: 'expense', description: SECRET, balance: null, status: 1, dueAmount: 0, ruleMatched: false } as const;
     const withBad = {
@@ -294,7 +295,7 @@ describe('syncBank', () => {
     await sync(new Date(T0.getTime() + 60_000), withBad);
     assert.equal(count(`SELECT count(*) n FROM audit_log WHERE action = 'bank_txn.status_changed'`), 1);
     assert.match(getSyncStatus(db, bankId())!.last_error ?? '', /^skipped \d+ rows$/); // 2 回目は 2 区間とも先頭に壊れた行
-    const hits = (sql: string) => (db.prepare(sql).all() as Record<string, unknown>[]).filter((r) => JSON.stringify(r).includes('QZX') || JSON.stringify(r).includes('ヒミツ'));
+    const hits = (sql: string) => (db.prepare(sql).all() as Record<string, unknown>[]).filter((r) => JSON.stringify(r).includes('IOULIOUL') || JSON.stringify(r).includes('ヒミツ'));
     assert.deepEqual(hits('SELECT * FROM audit_log'), []);
     assert.deepEqual(hits('SELECT * FROM sync_status'), []);
   });
