@@ -8,6 +8,7 @@ export type AttentionItem = {
   kind: 'upload' | 'extract' | 'meta' | 'deal' | null;
   attention_at: string | null;
   actions: AttentionAction[];
+  detail?: Record<string, unknown> | null;
 };
 
 export const ATTENTION_URL = '/api/attention';
@@ -41,6 +42,13 @@ const REASONS: Record<string, string> = {
 
 export function reasonText(reason: string): string {
   return REASONS[reason] ?? `要対応（${reason}）`;
+}
+
+// freee が取引の作成を拒否したときの検証メッセージ（detail.remote_messages）。空でない文字列だけ。
+export function remoteMessages(item: AttentionItem): string[] {
+  const m = item.detail?.remote_messages;
+  if (!Array.isArray(m)) return [];
+  return m.filter((x): x is string => typeof x === 'string' && x !== '');
 }
 
 export const ACTION_LABELS: Record<AttentionAction, string> = { retry: 'もう一度試す', dismiss: '対応済みにする' };
