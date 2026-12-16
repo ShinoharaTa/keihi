@@ -405,8 +405,8 @@ describe('ホームの純関数', () => {
     const ago = (h: number) => new Date(now.getTime() - h * 3600_000);
     // 月日は端末の現地時刻（期待値も同じ方法で組み立てて、TZ に依存させない）。
     const note = (d: Date) => `（確認 ${d.getMonth() + 1}/${d.getDate()}）`;
-    assert.equal(linkCheckedNote(ago(25).toISOString(), now), note(ago(25)));
-    assert.equal(linkCheckedNote(ago(23).toISOString(), now), null);
+    assert.equal(linkCheckedNote(ago(37).toISOString(), now), note(ago(37)));
+    assert.equal(linkCheckedNote(ago(35).toISOString(), now), null);
     assert.equal(linkCheckedNote(new Date(now.getTime() - LINK_STALE_MS).toISOString(), now), null);
     for (const v of [null, undefined, '', 'not-a-date']) assert.equal(linkCheckedNote(v, now), null);
     // +09:00 付きの ISO も解釈する（2026-12-01T08:00+09:00 = 2026-11-30T23:00Z）。

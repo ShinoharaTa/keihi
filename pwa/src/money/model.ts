@@ -645,7 +645,8 @@ const LINK_STATUS_LABELS: Record<string, string> = {
 export const linkStatusLabel = (status: string | null | undefined): string | null =>
   status == null ? null : Object.hasOwn(LINK_STATUS_LABELS, status) ? LINK_STATUS_LABELS[status] : status;
 // 連携の状態を確かめた時刻（remote_checked_at）がこれより前なら、状態が古いかもしれないので確かめた日を添える。
-export const LINK_STALE_MS = 24 * 60 * 60 * 1000;
+// 同期は日次なので、実行時刻のぶれで出ないよう 1 日半にする（同期を 1 回落としたときだけ出る）。
+export const LINK_STALE_MS = 36 * 60 * 60 * 1000;
 // 確かめた時刻が古ければ「（確認 M/D）」（端末の現地時刻の月日）。新しい・値なし・解釈できないときは null（添えない）。
 export function linkCheckedNote(checkedAt: string | null | undefined, now: Date): string | null {
   if (!checkedAt) return null;
