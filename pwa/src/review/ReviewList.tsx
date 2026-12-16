@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { getJson, postJson } from '../api.ts';
 import type { DecisionAction } from './catalog.ts';
-import { ACTION_LABELS, ATTENTION_URL, reasonText, resolveMessage, resolveUrl, type AttentionAction, type AttentionItem } from './attention.ts';
+import { ACTION_LABELS, ATTENTION_URL, reasonText, remoteMessages, resolveMessage, resolveUrl, type AttentionAction, type AttentionItem } from './attention.ts';
 import { ReviewCard } from './ReviewCard.tsx';
 import { daysLeftText, ENDPOINTS, errorText, isUrgent, requestBody, type CardResponse, type Values } from './model.ts';
 
@@ -101,6 +101,11 @@ export function ReviewList({ onChanged }: { onChanged: () => void }) {
                 <span class="badge badge-rejected">要対応</span>
               </div>
               <p class="sub">{reasonText(d.reason)}</p>
+              {remoteMessages(d).map((m, i) => (
+                <p class="sub" key={i}>
+                  freee: {m}
+                </p>
+              ))}
               <div class="row-btns row-btns-even">
                 {d.actions.map((a) => (
                   <button type="button" key={a} class={a === 'retry' ? 'btn btn-primary' : 'btn'} disabled={busy} onClick={() => void resolve(d.document_id, a)}>

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { h } from 'preact';
 import type { ViteDevServer } from 'vite';
 import { renderableComponents } from '../../pwa/src/review/catalog.ts';
-import { reasonText, resolveMessage, resolveUrl } from '../../pwa/src/review/attention.ts';
+import { reasonText, remoteMessages, resolveMessage, resolveUrl, type AttentionItem } from '../../pwa/src/review/attention.ts';
 import { backupWarning, mailReauthWarnings, reauthWarning } from '../../pwa/src/status.ts';
 import {
   canApprove,
@@ -117,6 +117,29 @@ describe('要対応タブ（T4-5）', () => {
     assert.equal(resolveMessage('dismiss', 200), '対応済みにしました。');
     assert.match(resolveMessage('retry', 409), /自動では直せません/);
     assert.match(resolveMessage('retry', 0), /通信できません/);
+  });
+
+  const item = (detail?: Record<string, unknown> | null): AttentionItem => ({
+    document_id: 'D1',
+    received_on: '2026-11-01',
+    deadline_on: '2026-12-01',
+    reason: 'send_rejected',
+    kind: 'deal',
+    attention_at: null,
+    actions: ['retry'],
+    ...(detail === undefined ? {} : { detail }),
+  });
+
+  test('freee の拒否理由（detail.remote_messages）は配列の文字列を返す', () => {
+    assert.deepEqual(remoteMessages(item({ remote_messages: ['不正なリクエストです。', '日付が不正です。'] })), ['不正なリクエストです。', '日付が不正です。']);
+  });
+
+  test('freee の拒否理由が無い・配列でない・空文字や数値は除く', () => {
+    assert.deepEqual(remoteMessages(item()), []);
+    assert.deepEqual(remoteMessages(item(null)), []);
+    assert.deepEqual(remoteMessages(item({})), []);
+    assert.deepEqual(remoteMessages(item({ remote_messages: '不正なリクエストです。' })), []);
+    assert.deepEqual(remoteMessages(item({ remote_messages: ['', 1, null, 'a'] })), ['a']);
   });
 });
 
