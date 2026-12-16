@@ -20,6 +20,7 @@ import {
   csvRowError,
   failText,
   importSummary,
+  linkCheckedNote,
   linkStatusLabel,
   linkStopped,
   md,
@@ -221,11 +222,13 @@ export function AccountCard({
   const remote = a.source === 'csv' ? null : (s?.remote_sync_status ?? a.sync_status?.remote_sync_status ?? null);
   const remoteAt = s?.remote_last_synced_at ?? a.sync_status?.remote_last_synced_at ?? null;
   const link = linkStatusLabel(remote);
+  // 状態を確かめたのが 36 時間（LINK_STALE_MS）より前なら、確かめた日を状態のすぐ後ろに添える（停止の警告は古くても出す）。
+  const checked = linkCheckedNote(s?.remote_checked_at ?? a.sync_status?.remote_checked_at ?? null, new Date());
   const stopped = linkStopped(remote);
   const subs = [
     ACCOUNT_KIND_LABELS[a.kind] ?? a.kind,
     a.source === 'csv' ? (s?.last_csv_at ? `CSV · 最後の取り込み ${md(s.last_csv_at.slice(0, 10))}` : 'CSV · まだ取り込んでいません') : `同期 ${shortTime(s?.last_ok_at ?? null, today)}`,
-    link ? `freee 連携 ${link}${remoteAt ? ` · 最終取得 ${shortTime(remoteAt, today)}` : ''}` : null,
+    link ? `freee 連携 ${link}${checked ?? ''}${remoteAt ? ` · 最終取得 ${shortTime(remoteAt, today)}` : ''}` : null,
     s?.backfill_done_until ? `過去分 ${s.backfill_done_until.slice(0, 7)} まで済み` : null,
     a.active ? null : '無効',
   ].filter(Boolean);
