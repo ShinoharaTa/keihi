@@ -1,4 +1,4 @@
-# ビルドコンテキストに入れないもの（イメージに要るのは package*.json・tsconfig.json・tools/dev・src・pwa だけ）
+# ビルドコンテキストに入れないもの（イメージに要るのは package*.json・tsconfig.json・tools/dev・src・pwa・deploy/container だけ）
 .git
 .github
 .claude
@@ -7,7 +7,8 @@ pwa/dist
 pwa/node_modules
 test
 docs
-deploy
+deploy/*
+!deploy/container
 poc
 tools/*
 !tools/dev

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # コンテナの動作確認（DEPLOYMENT.md §9）。イメージをビルドし、使い捨てのボリュームで起動して確かめる。
 #   - ポートをホストに公開しない（確認はコンテナの中の curl）。外部の API は呼ばない（provider.kind = fake・シークレット無し）。
+#   - Proxmox の CT（root で起動し、/data は root 所有の空の mount point）の再現も確かめる（9〜14）。
 #   - 使い方: tools/docker/smoke.sh            （docker。podman なら DOCKER=podman tools/docker/smoke.sh）
 #            SKIP_BUILD=1 IMAGE=keihi:dev tools/docker/smoke.sh   （ビルド済みのイメージで）
 set -euo pipefail
@@ -10,27 +11,44 @@ IMAGE="${IMAGE:-keihi:smoke}"
 BASE_NAME="keihi-smoke-$$"
 NAME="$BASE_NAME"
 VOLUME="keihi-smoke-data-$$"
+VOL_ROOT="keihi-smoke-root-$$"
+VOL_USER="keihi-smoke-user-$$"
 USER_HDR='Tailscale-User-Login: you@example.com'
 BASE='http://127.0.0.1:8795'
 
 pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1" >&2; "$DOCKER" logs "$NAME" 2>&1 | tail -n 40 >&2 || true; exit 1; }
 cleanup() {
-  "$DOCKER" rm -f "$BASE_NAME" "$BASE_NAME-neg" "$BASE_NAME-access" "$BASE_NAME-none" >/dev/null 2>&1 || true
-  "$DOCKER" volume rm -f "$VOLUME" >/dev/null 2>&1 || true
+  for n in "" -neg -access -none -root -uid -user -user-ng -uid0 -port -url; do "$DOCKER" rm -f "$BASE_NAME$n" >/dev/null 2>&1 || true; done
+  "$DOCKER" volume rm -f "$VOLUME" "$VOL_ROOT" "$VOL_USER" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-# コンテナの中から叩く（Cloudflare Access も Traefik も通らない経路 = Coolify のヘルスチェックと同じ）
+# コンテナの中から叩く（リバースプロキシも Cloudflare Access も通らない経路 = Docker の HEALTHCHECK・pct exec の curl と同じ）
 cx() { "$DOCKER" exec "$NAME" curl -sS -o /dev/null -w '%{http_code}' "$@"; }
 body() { "$DOCKER" exec "$NAME" curl -sS "$@"; }
 
+# /data に付けるもの（既定は名前付きボリューム $VOLUME。初回はイメージの /data の所有者 1000 を引き継ぐ）
+MOUNT="type=volume,src=$VOLUME,dst=/data"
 run_app() { # $1 = コンテナ名、残り = 追加の引数
   local name="$1"; shift
-  "$DOCKER" run -d --name "$name" -v "$VOLUME:/data" \
+  "$DOCKER" run -d --name "$name" --mount "$MOUNT" \
     -e KEIHI_PROVIDER_KIND=fake \
     -e KEIHI_WEB_ALLOWED_USERS=you@example.com \
     "$@" "$IMAGE" >/dev/null
+}
+
+# PID 1 の実 uid（docker exec は root で入るので id -u では見ない）
+pid1_uid() { "$DOCKER" exec "$NAME" sh -c 'while read -r k v _; do [ "$k" = Uid: ] && echo "$v"; done </proc/1/status'; }
+
+# 起動を拒否されて止まるのを待ち、終了コードを返す（20 秒で止まらなければ失敗）
+wait_exit() {
+  for _ in $(seq 1 20); do
+    [ "$("$DOCKER" inspect -f '{{.State.Running}}' "$1")" = "false" ] && break
+    sleep 1
+  done
+  [ "$("$DOCKER" inspect -f '{{.State.Running}}' "$1")" = "false" ] || fail "$1 が止まらない（起動を拒否しなかった）"
+  "$DOCKER" inspect -f '{{.State.ExitCode}}' "$1"
 }
 
 wait_ready() {
@@ -57,10 +75,10 @@ pass "起動（/health/ready = 200）"
 [ "$(cx "$BASE/health/live")" = "200" ] || fail "/health/live"
 pass '/health・/health/live・/health/ready'
 
-# 2. 非 root・PID 1 が node
-[ "$("$DOCKER" exec "$NAME" id -u)" != "0" ] || fail "root で動いている"
+# 2. 非 root・PID 1 が node（起動スクリプトは exec で置き換わる）
+[ "$(pid1_uid)" = "1000" ] || fail "PID 1 の uid が $(pid1_uid)（1000 のはず）"
 "$DOCKER" exec "$NAME" sh -c 'tr "\0" " " </proc/1/cmdline' | grep -q '^node src/web/main.ts' || fail "PID 1 が node でない"
-pass "非 root・PID 1 = node"
+pass "非 root（PID 1 の uid = 1000）・PID 1 = node"
 
 # 3. HTTP API と認証
 [ "$(cx "$BASE/api/status")" = "401" ] || fail "利用者のヘッダ無しで 401 にならない"
@@ -132,5 +150,76 @@ wait_ready
 [ "$(cx "$BASE/api/status")" = "200" ] || fail "認証なしの方式で、ヘッダ無しの /api/status が 200 にならない"
 [ "$(cx -H 'Host: evil.example.com' "$BASE/api/status")" = "400" ] || fail "認証なしの方式で、許可していない Host を拒否しない"
 pass "認証なしの方式: ヘッダ無しで 200、許可していない Host は 400"
+"$DOCKER" rm -f "$NAME" >/dev/null
+
+# 9. Proxmox の再現: root で起動し、/data は root 所有の空のボリューム（イメージの /data をコピーしない）
+"$DOCKER" volume create "$VOL_ROOT" >/dev/null
+"$DOCKER" run --rm --entrypoint sh --mount "type=volume,src=$VOL_ROOT,dst=/data,volume-nocopy" "$IMAGE" \
+  -c 'chown 0:0 /data && chmod 755 /data && [ -z "$(ls -A /data)" ]' || fail "root 所有の空のボリュームを用意できない"
+MOUNT="type=volume,src=$VOL_ROOT,dst=/data,volume-nocopy"
+NAME="$BASE_NAME-root"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none
+wait_ready
+[ "$(pid1_uid)" = "1000" ] || fail "root 所有の /data で、PID 1 の uid が $(pid1_uid)（1000 のはず）"
+[ "$("$DOCKER" exec "$NAME" stat -c '%u' /data/keihi.db)" = "1000" ] || fail "/data/keihi.db の所有者が 1000 でない"
+[ "$("$DOCKER" exec "$NAME" stat -c '%u:%a' /data)" = "1000:700" ] || fail "/data の所有者・モードが 1000:700 でない（$("$DOCKER" exec "$NAME" stat -c '%u:%a' /data)）"
+LABEL2="smoke-root-$$"
+[ "$(cx -X POST -H 'Content-Type: application/json' -d "{\"label\":\"$LABEL2\",\"color\":0}" "$BASE/api/categories")" = "201" ] || fail "root 所有の /data で、カテゴリの作成"
+pass "root で起動・root 所有の空の /data: PID 1 の uid = 1000、keihi.db の所有者 = 1000、/data = 700"
+"$DOCKER" stop -t 30 "$NAME" >/dev/null
+"$DOCKER" rm "$NAME" >/dev/null
+
+# 10. KEIHI_RUN_UID / KEIHI_RUN_GID を変えて同じボリュームで起動し直すと、所有者がそろい、データが残る
+NAME="$BASE_NAME-uid"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none -e KEIHI_RUN_UID=1234 -e KEIHI_RUN_GID=1234
+wait_ready
+[ "$(pid1_uid)" = "1234" ] || fail "KEIHI_RUN_UID=1234 で、PID 1 の uid が $(pid1_uid)"
+[ "$("$DOCKER" exec "$NAME" stat -c '%u:%g' /data)" = "1234:1234" ] || fail "/data の所有者が 1234:1234 にならない"
+[ "$("$DOCKER" exec "$NAME" stat -c '%u:%g' /data/keihi.db)" = "1234:1234" ] || fail "/data/keihi.db の所有者が 1234:1234 にならない"
+body "$BASE/api/categories" | grep -q "\"$LABEL2\"" || fail "uid を変えて起動し直したら、書いたデータが読めない"
+pass "KEIHI_RUN_UID=1234: /data の所有者が 1234 に変わり、データが残る"
+"$DOCKER" stop -t 30 "$NAME" >/dev/null
+"$DOCKER" rm "$NAME" >/dev/null
+
+# 11. root 以外で起動（docker run --user）: 書ける /data なら動く。書けない /data なら 1 行のエラーで終了コード 1
+"$DOCKER" volume create "$VOL_USER" >/dev/null
+MOUNT="type=volume,src=$VOL_USER,dst=/data"
+NAME="$BASE_NAME-user"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none --user 1000:1000
+wait_ready
+[ "$(pid1_uid)" = "1000" ] || fail "--user 1000:1000 で、PID 1 の uid が $(pid1_uid)"
+pass "--user 1000:1000 で起動（root 以外の経路）"
+"$DOCKER" rm -f "$NAME" >/dev/null
+MOUNT="type=volume,src=$VOL_ROOT,dst=/data,volume-nocopy"
+NAME="$BASE_NAME-user-ng"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none --user 1000:1000
+[ "$(wait_exit "$NAME")" = "1" ] || fail "書けない /data で --user 起動したのに、終了コードが 1 でない"
+out="$("$DOCKER" logs "$NAME" 2>&1)"
+[ "$(printf '%s\n' "$out" | wc -l)" = "1" ] && printf '%s' "$out" | grep -q '/data に書けない（uid=1000）' || fail "書けない /data のエラーが 1 行でない: $out"
+pass "書けない /data で --user 起動: 終了コード 1、エラー 1 行"
+
+# 12. KEIHI_RUN_UID=0 は起動を拒否する
+NAME="$BASE_NAME-uid0"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none -e KEIHI_RUN_UID=0
+[ "$(wait_exit "$NAME")" = "1" ] || fail "KEIHI_RUN_UID=0 で、終了コードが 1 でない"
+"$DOCKER" logs "$NAME" 2>&1 | grep -q 'KEIHI_RUN_UID に 0' || fail "KEIHI_RUN_UID=0 のエラーが出ない"
+pass "KEIHI_RUN_UID=0 は起動しない（終了コード 1）"
+
+# 13. KEIHI_WEB_PORT で待ち受けるポートを変えられる
+NAME="$BASE_NAME-port"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none -e KEIHI_WEB_PORT=9001
+BASE='http://127.0.0.1:9001'
+wait_ready
+[ "$(cx "$BASE/api/status")" = "200" ] || fail "KEIHI_WEB_PORT=9001 で /api/status"
+pass "KEIHI_WEB_PORT=9001 で待ち受ける"
+BASE='http://127.0.0.1:8795'
+"$DOCKER" rm -f "$NAME" >/dev/null
+
+# 14. 接続先の URL が https でなければ起動を拒否する
+NAME="$BASE_NAME-url"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none -e KEIHI_GEMINI_BASE_URL=http://example.com
+[ "$(wait_exit "$NAME")" != "0" ] || fail "KEIHI_GEMINI_BASE_URL=http://example.com で、終了コードが 0"
+"$DOCKER" logs "$NAME" 2>&1 | grep -q 'KEIHI_GEMINI_BASE_URL は https://' || fail "接続先の URL のエラーが出ない"
+pass "接続先の URL が http://example.com なら起動しない"
 
 echo "smoke: すべて通った"

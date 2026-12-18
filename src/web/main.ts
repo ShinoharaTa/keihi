@@ -27,7 +27,7 @@ export const PWA_DIST = path.resolve(import.meta.dirname, '../../pwa/dist');
 export const SHUTDOWN_GRACE_MS = 8000;
 // 停止のとき、worker の子プロセスが実行中のジョブを終えるのを待つ上限。過ぎたら SIGKILL
 // （切られたジョブは running のまま残り、15 分後に取り直される。src/jobs/queue.ts の LOCK_TIMEOUT_MS）。
-// コンテナの停止の猶予（docker stop / Coolify の Stop Grace Period の既定 30 秒）に収まる長さにしている。
+// コンテナの停止の猶予（docker stop の既定 30 秒。Proxmox は pct shutdown の --timeout）に収まる長さにしている。
 export const WORKER_STOP_TIMEOUT_MS = 20_000;
 
 // 起動時の検査。ヘッダ（Tailscale-User-Login）だけの認証は、127.0.0.1 に来た接続を信用する前提（D7）なので、それ以外では使わない。
