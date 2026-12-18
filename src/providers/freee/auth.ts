@@ -7,11 +7,13 @@
 // - リフレッシュトークンの 90 日の失効を防ぐため、残り 30 日を切ったら refreshIfExpiringSoon() で更新する（keihi-daily から呼ぶ）。
 import { open, readFile, rename, rm, stat, chmod } from 'node:fs/promises';
 import path from 'node:path';
+import { DEFAULT_FREEE_AUTH_BASE_URL } from '../../config.ts';
 import { ProviderError } from '../types.ts';
 import { BudgetExceededError } from './budget.ts';
 
-export const AUTHORIZE_URL = 'https://accounts.secure.freee.co.jp/public_api/authorize';
-export const TOKEN_URL = 'https://accounts.secure.freee.co.jp/public_api/token';
+// 既定の接続先（[freee] auth_base_url で替えられる。freeeAuthUrls）。
+export const AUTHORIZE_URL = `${DEFAULT_FREEE_AUTH_BASE_URL}/authorize`;
+export const TOKEN_URL = `${DEFAULT_FREEE_AUTH_BASE_URL}/token`;
 export const OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob';
 // 期限の 5 分前から更新する。
 export const REFRESH_MARGIN_SEC = 300;
@@ -47,7 +49,12 @@ export class FreeeAuthError extends Error {
   }
 }
 
-export function buildAuthorizeUrl(clientId: string, redirectUri = OOB_REDIRECT_URI): string {
+// [freee] auth_base_url（末尾の / なし）から認可とトークンの URL を作る。
+export function freeeAuthUrls(authBaseUrl: string): { authorizeUrl: string; tokenUrl: string } {
+  return { authorizeUrl: `${authBaseUrl}/authorize`, tokenUrl: `${authBaseUrl}/token` };
+}
+
+export function buildAuthorizeUrl(clientId: string, redirectUri = OOB_REDIRECT_URI, authorizeUrl = AUTHORIZE_URL): string {
   const q = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
@@ -55,7 +62,7 @@ export function buildAuthorizeUrl(clientId: string, redirectUri = OOB_REDIRECT_U
     // 事業所を選ばせ、そのトークンで扱える事業所を 1 つにする [FR-AUTH]。
     prompt: 'select_company',
   });
-  return `${AUTHORIZE_URL}?${q.toString()}`;
+  return `${authorizeUrl}?${q.toString()}`;
 }
 
 export function expiresAt(t: StoredToken): number {
@@ -89,7 +96,7 @@ function toStoredToken(raw: Record<string, unknown>, nowSec: number): StoredToke
 
 async function postToken(
   params: Record<string, string>,
-  opts: { fetch?: typeof fetch; nowSec?: () => number; timeoutMs?: number },
+  opts: { fetch?: typeof fetch; nowSec?: () => number; timeoutMs?: number; tokenUrl?: string },
 ): Promise<StoredToken> {
   const doFetch = opts.fetch ?? fetch;
   const nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
@@ -97,7 +104,7 @@ async function postToken(
   const redact = (s: string) => secrets.reduce((acc, v) => acc.split(v).join('***'), s);
   let res: Response;
   try {
-    res = await doFetch(TOKEN_URL, {
+    res = await doFetch(opts.tokenUrl ?? TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams(params),
@@ -126,7 +133,7 @@ async function postToken(
 export function exchangeCode(
   creds: ClientCredentials,
   code: string,
-  opts: { fetch?: typeof fetch; nowSec?: () => number; redirectUri?: string } = {},
+  opts: { fetch?: typeof fetch; nowSec?: () => number; redirectUri?: string; tokenUrl?: string } = {},
 ): Promise<StoredToken> {
   return postToken(
     {
@@ -143,7 +150,7 @@ export function exchangeCode(
 export function refreshWith(
   creds: ClientCredentials,
   refreshToken: string,
-  opts: { fetch?: typeof fetch; nowSec?: () => number; redirectUri?: string } = {},
+  opts: { fetch?: typeof fetch; nowSec?: () => number; redirectUri?: string; tokenUrl?: string } = {},
 ): Promise<StoredToken> {
   return postToken(
     {
@@ -285,6 +292,7 @@ export function createTokenProvider(opts: {
   creds: ClientCredentials;
   fetch?: typeof fetch;
   nowSec?: () => number;
+  tokenUrl?: string;
 }): TokenProvider {
   const nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
   // 読んだトークンを持っておき、期限が近いか強制更新のときだけファイルを読み直す。
@@ -306,7 +314,7 @@ export function createTokenProvider(opts: {
           cache = t;
           return t.access_token;
         }
-        const next = await refreshWith(opts.creds, t.refresh_token, { fetch: opts.fetch, nowSec });
+        const next = await refreshWith(opts.creds, t.refresh_token, { fetch: opts.fetch, nowSec, tokenUrl: opts.tokenUrl });
         if (next.company_id === null) next.company_id = t.company_id;
         await opts.store.write(next);
         cache = next;
@@ -325,6 +333,7 @@ export async function refreshIfExpiringSoon(opts: {
   creds: ClientCredentials;
   fetch?: typeof fetch;
   nowSec?: () => number;
+  tokenUrl?: string;
 }): Promise<RefreshCheck> {
   const nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
   const due = (t: StoredToken) => nowSec() >= refreshTokenExpiresAt(t) - REFRESH_TOKEN_RENEW_BEFORE_SEC;
@@ -336,7 +345,7 @@ export async function refreshIfExpiringSoon(opts: {
     const t = await opts.store.read();
     if (!t) throw new Error(`${opts.store.path} が無い`);
     if (!due(t)) return { refreshed: false, refreshTokenExpiresAt: refreshTokenExpiresAt(t) };
-    const next = await refreshWith(opts.creds, t.refresh_token, { fetch: opts.fetch, nowSec });
+    const next = await refreshWith(opts.creds, t.refresh_token, { fetch: opts.fetch, nowSec, tokenUrl: opts.tokenUrl });
     if (next.company_id === null) next.company_id = t.company_id;
     await opts.store.write(next);
     return { refreshed: true, refreshTokenExpiresAt: refreshTokenExpiresAt(next) };

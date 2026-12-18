@@ -17,7 +17,7 @@ import { addSecrets, log, setService } from '../log.ts';
 import { createGmailTokenProvider, gmailTokenPaths, type GmailToken } from '../mail/gmail/auth.ts';
 import { createGmailClient, type GmailClient } from '../mail/gmail/client.ts';
 import { createFakeProvider } from '../providers/fake/index.ts';
-import { refreshIfExpiringSoon, TOKEN_URL, TokenStore } from '../providers/freee/auth.ts';
+import { freeeAuthUrls, refreshIfExpiringSoon, TokenStore } from '../providers/freee/auth.ts';
 import { budgetedFetch, createBudget, resetHourJstFor } from '../providers/freee/budget.ts';
 import { createFreeeProvider, freeeTokenPaths, type FreeeProvider } from '../providers/freee/provider.ts';
 import { createDailyHandler } from './handlers/daily.ts';
@@ -42,8 +42,8 @@ export type WorkerRuntime = {
 export function buildGmailClient(cfg: Config, accountId: string, opts: { fetch?: typeof fetch } = {}): GmailClient {
   const creds = requireGmail(cfg);
   const { tokenPath, lockPath } = gmailTokenPaths(cfg.dataDir, accountId);
-  const tokens = createGmailTokenProvider({ store: new TokenStore<GmailToken>(tokenPath, lockPath), creds, fetch: opts.fetch });
-  return createGmailClient({ tokens, fetch: opts.fetch });
+  const tokens = createGmailTokenProvider({ store: new TokenStore<GmailToken>(tokenPath, lockPath), creds, fetch: opts.fetch, tokenUrl: cfg.mail.googleTokenUrl });
+  return createGmailClient({ tokens, fetch: opts.fetch, apiBase: cfg.mail.gmailApiBaseUrl });
 }
 
 // 設定から Provider を組み立てる。fake は開発用（freee を呼ばない。状態はこのプロセスの中だけ）。
@@ -58,6 +58,8 @@ export function buildProvider(cfg: Config, db: Db, opts: { fetch?: typeof fetch 
     tokenPath,
     lockPath,
     fetch: opts.fetch,
+    baseUrl: cfg.freee.apiBaseUrl,
+    tokenUrl: freeeAuthUrls(cfg.freee.authBaseUrl).tokenUrl,
     resetHourJst: resetHourJstFor(cfg.freee.dayBoundary),
   });
 }
@@ -69,10 +71,12 @@ export function buildTokenRefresher(cfg: Config, db: Db, opts: { fetch?: typeof 
     const f = requireFreee(cfg, cfg.freee.target);
     const { tokenPath, lockPath } = freeeTokenPaths(cfg.dataDir);
     const budget = createBudget({ db, resetHourJst: resetHourJstFor(cfg.freee.dayBoundary) });
+    const { tokenUrl } = freeeAuthUrls(cfg.freee.authBaseUrl);
     return refreshIfExpiringSoon({
       store: new TokenStore(tokenPath, lockPath),
       creds: { clientId: f.clientId, clientSecret: f.clientSecret },
-      fetch: budgetedFetch(budget, 'auth', new URL(TOKEN_URL).pathname, opts.fetch ?? fetch),
+      fetch: budgetedFetch(budget, 'auth', new URL(tokenUrl).pathname, opts.fetch ?? fetch),
+      tokenUrl,
     });
   };
 }

@@ -9,11 +9,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { getSetting, setSetting } from '../../attention.ts';
+import { DEFAULT_GOOGLE_AUTHORIZE_URL, DEFAULT_GOOGLE_TOKEN_URL } from '../../config.ts';
 import type { Db } from '../../db/index.ts';
 import { TokenStore } from '../../providers/freee/auth.ts';
 
-export const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
-export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+// 既定の接続先（[mail] google_authorize_url / google_token_url で替えられる）。
+export const AUTHORIZE_URL = DEFAULT_GOOGLE_AUTHORIZE_URL;
+export const TOKEN_URL = DEFAULT_GOOGLE_TOKEN_URL;
 export const REDIRECT_URI = 'http://127.0.0.1:8797/';
 export const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 export const REFRESH_MARGIN_SEC = 300;
@@ -80,7 +82,7 @@ export function createPkce(): Pkce {
   return { verifier, challenge, state: randomBytes(16).toString('base64url') };
 }
 
-export function buildAuthorizeUrl(clientId: string, pkce: Pkce): string {
+export function buildAuthorizeUrl(clientId: string, pkce: Pkce, authorizeUrl = AUTHORIZE_URL): string {
   const q = new URLSearchParams({
     client_id: clientId,
     redirect_uri: REDIRECT_URI,
@@ -93,7 +95,7 @@ export function buildAuthorizeUrl(clientId: string, pkce: Pkce): string {
     code_challenge_method: 'S256',
     state: pkce.state,
   });
-  return `${AUTHORIZE_URL}?${q.toString()}`;
+  return `${authorizeUrl}?${q.toString()}`;
 }
 
 // 貼り付けられた文字列（止まった URL 全体か code だけ）から code を取り出す。URL なら host が 127.0.0.1:8797 で、state があり一致することを確かめる。
@@ -135,7 +137,7 @@ function toToken(raw: Record<string, unknown>, nowSec: number, prevRefresh: stri
 async function postToken(
   params: Record<string, string>,
   prevRefresh: string | null,
-  opts: { fetch?: typeof fetch; nowSec?: () => number; timeoutMs?: number },
+  opts: { fetch?: typeof fetch; nowSec?: () => number; timeoutMs?: number; tokenUrl?: string },
 ): Promise<GmailToken> {
   const doFetch = opts.fetch ?? fetch;
   const nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
@@ -143,7 +145,7 @@ async function postToken(
   const redact = (s: string) => secrets.reduce((acc, v) => acc.split(v).join('***'), s);
   let res: Response;
   try {
-    res = await doFetch(TOKEN_URL, {
+    res = await doFetch(opts.tokenUrl ?? TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams(params),
@@ -173,7 +175,7 @@ export function exchangeCode(
   creds: GmailCredentials,
   code: string,
   verifier: string,
-  opts: { fetch?: typeof fetch; nowSec?: () => number } = {},
+  opts: { fetch?: typeof fetch; nowSec?: () => number; tokenUrl?: string } = {},
 ): Promise<GmailToken> {
   return postToken(
     { grant_type: 'authorization_code', client_id: creds.clientId, client_secret: creds.clientSecret, code, code_verifier: verifier, redirect_uri: REDIRECT_URI },
@@ -182,7 +184,11 @@ export function exchangeCode(
   );
 }
 
-export function refreshWith(creds: GmailCredentials, refreshToken: string, opts: { fetch?: typeof fetch; nowSec?: () => number } = {}): Promise<GmailToken> {
+export function refreshWith(
+  creds: GmailCredentials,
+  refreshToken: string,
+  opts: { fetch?: typeof fetch; nowSec?: () => number; tokenUrl?: string } = {},
+): Promise<GmailToken> {
   return postToken({ grant_type: 'refresh_token', client_id: creds.clientId, client_secret: creds.clientSecret, refresh_token: refreshToken }, refreshToken, opts);
 }
 
@@ -200,6 +206,7 @@ export function createGmailTokenProvider(opts: {
   creds: GmailCredentials;
   fetch?: typeof fetch;
   nowSec?: () => number;
+  tokenUrl?: string;
 }): GmailTokenProvider {
   const nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
   let cache: GmailToken | null = null;
@@ -220,7 +227,7 @@ export function createGmailTokenProvider(opts: {
           cache = t;
           return t.access_token;
         }
-        const next = await refreshWith(opts.creds, t.refresh_token, { fetch: opts.fetch, nowSec });
+        const next = await refreshWith(opts.creds, t.refresh_token, { fetch: opts.fetch, nowSec, tokenUrl: opts.tokenUrl });
         await opts.store.write(next);
         cache = next;
         return next.access_token;

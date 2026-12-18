@@ -5,10 +5,12 @@
 // - アクセストークンは Authorization ヘッダでだけ送り、URL・ログ・例外メッセージには出さない。
 // - keihi 本体（provider.ts）は budget（T1-15）・serial（1 本ずつ）・downloadLimit（/receipts/{id}/download は 1 秒 3 回）を付けて使う。
 //   PoC は付けない（F6 で上限を超えたときの応答を見るため）。
+import { DEFAULT_FREEE_API_BASE_URL } from '../../config.ts';
 import type { TokenProvider } from './auth.ts';
 import type { Purpose } from './budget.ts';
 
-export const DEFAULT_API_BASE = 'https://api.freee.co.jp';
+// 既定の接続先（[freee] api_base_url で替えられる）。
+export const DEFAULT_API_BASE = DEFAULT_FREEE_API_BASE_URL;
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export type Query = Record<string, string | number | boolean | undefined>;

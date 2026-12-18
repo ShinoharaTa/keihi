@@ -12,6 +12,8 @@ paid_tier_confirmed = false
 # media_resolution = "medium"
 # 出力トークン（思考込み）の上限。トークン爆発の防止。既定 8192
 # max_output_tokens = 8192
+# 接続先（https:// だけ。http:// は 127.0.0.1・localhost・[::1] のときだけ。末尾の / は取り除く）
+# base_url = "https://generativelanguage.googleapis.com/v1beta"
 
 [freee]
 # テスト事業所と本番事業所は別の名前で持つ。
@@ -21,6 +23,9 @@ paid_tier_confirmed = false
 # target = "poc"                # "poc" / "prod"
 # 予算（1 日 3,000 回）の日の区切り。F16 が分かるまで "jst"（JST の暦日）だけ。
 # day_boundary = "jst"
+# 接続先（https:// だけ。http:// は 127.0.0.1・localhost・[::1] のときだけ）。認可は <auth_base_url>/authorize、トークンは <auth_base_url>/token
+# api_base_url = "https://api.freee.co.jp"
+# auth_base_url = "https://accounts.secure.freee.co.jp/public_api"
 
 [provider]
 # kind = "freee"                # "freee" / "fake"（開発用。freee を呼ばず、プロセス内のメモリだけ）
@@ -85,6 +90,10 @@ paid_tier_confirmed = false
 # provider = "gmail_api"        # "gmail_api" だけ（"imap" は予約。指定すると起動時エラー）
 # max_messages_per_run = 100    # 1 回に取り込む通数（アカウントごと。1〜500）。残りは次回
 # extract_hints = true          # 本文だけのメールから手がかり（注文日・金額・注文番号）を Gemini で抜き出し、領収書待ちの明細に出す
+# 接続先（https:// だけ。http:// は 127.0.0.1・localhost・[::1] のときだけ）。Google の認可とトークンはホストが違うので別々に持つ
+# gmail_api_base_url = "https://gmail.googleapis.com/gmail/v1/users/me"
+# google_authorize_url = "https://accounts.google.com/o/oauth2/v2/auth"
+# google_token_url = "https://oauth2.googleapis.com/token"
 
 # アカウントごとに 1 つ書く。トークンは <data_dir>/gmail-token-<id>.json（`keihi gmail auth <id>` で作る）
 # [[mail.accounts]]

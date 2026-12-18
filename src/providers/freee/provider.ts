@@ -73,6 +73,8 @@ export type FreeeProviderOptions = {
   lockPath?: string;
   fetch?: typeof fetch;
   baseUrl?: string;
+  // トークンエンドポイントの URL（既定は auth.ts の TOKEN_URL）。
+  tokenUrl?: string;
   budget?: Budget;
   resetHourJst?: number;
   now?: () => Date;
@@ -188,9 +190,10 @@ export function createFreeeProvider(opts: FreeeProviderOptions): FreeeProvider {
   const store = new TokenStore(opts.tokenPath, opts.lockPath ?? path.join(path.dirname(opts.tokenPath), 'freee-token.lock'));
 
   // トークンエンドポイントへの呼び出しも予算（auth）に通す。
-  const authFetch = budgetedFetch(budget, 'auth', new URL(TOKEN_URL).pathname, doFetch);
+  const tokenUrl = opts.tokenUrl ?? TOKEN_URL;
+  const authFetch = budgetedFetch(budget, 'auth', new URL(tokenUrl).pathname, doFetch);
 
-  const tokens = createTokenProvider({ store, creds: opts.creds, fetch: authFetch, nowSec: () => Math.floor(now().getTime() / 1000) });
+  const tokens = createTokenProvider({ store, creds: opts.creds, fetch: authFetch, nowSec: () => Math.floor(now().getTime() / 1000), tokenUrl });
   const client = createFreeeClient({
     tokens,
     companyId,

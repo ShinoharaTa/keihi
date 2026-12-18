@@ -9,7 +9,7 @@
 //        hint は手がかり（{txn_date, amount, vendor, order_ref}。抽出していなければ null）。
 // [mail] が無い（設定に無い）ときは enabled = false・アカウント 0 件として扱う。
 import { Hono } from 'hono';
-import type { Config } from '../../config.ts';
+import { DEFAULT_MAIL_ENDPOINTS, type Config } from '../../config.ts';
 import { ATTENTION_SQL, enqueueFetchMail, mailAccountsStatus, MANUAL_SYNC_INTERVAL_MS } from '../../mail/status.ts';
 import type { AppDeps } from '../app.ts';
 
@@ -17,7 +17,7 @@ export const DEFAULT_MESSAGES_LIMIT = 50;
 export const MAX_MESSAGES_LIMIT = 100;
 const STATES = new Set(['ingested', 'body_only', 'unsupported', 'too_large', 'error', 'attention']);
 
-export const DISABLED_MAIL: Config['mail'] = { enabled: false, provider: 'gmail_api', maxMessagesPerRun: 100, extractHints: true, accounts: [] };
+export const DISABLED_MAIL: Config['mail'] = { enabled: false, provider: 'gmail_api', maxMessagesPerRun: 100, extractHints: true, accounts: [], ...DEFAULT_MAIL_ENDPOINTS };
 
 type MessageRow = {
   id: string;

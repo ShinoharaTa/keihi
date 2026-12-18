@@ -65,6 +65,20 @@ export const MAX_MAIL_MAX_MESSAGES_PER_RUN = 500;
 export const MAX_MAIL_LABEL_LENGTH = 100;
 export const MAX_MAIL_QUERY_LENGTH = 500;
 export const MAIL_ACCOUNT_ID_RE = /^[A-Za-z0-9-]{1,32}$/;
+// 外部サービスの接続先（[freee] api_base_url / auth_base_url、[gemini] base_url、[mail] gmail_api_base_url / google_authorize_url / google_token_url）。
+// 既定は本物の接続先。https:// だけ（http:// は 127.0.0.1・localhost・[::1] のときだけ。テスト用）。末尾の / は取り除く。
+export const DEFAULT_FREEE_API_BASE_URL = 'https://api.freee.co.jp';
+export const DEFAULT_FREEE_AUTH_BASE_URL = 'https://accounts.secure.freee.co.jp/public_api';
+export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+export const DEFAULT_GMAIL_API_BASE_URL = 'https://gmail.googleapis.com/gmail/v1/users/me';
+// Google の認可とトークンはホストが違う（accounts.google.com と oauth2.googleapis.com）ので、base にまとめずに 2 つ持つ。
+export const DEFAULT_GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+export const DEFAULT_GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+export const DEFAULT_MAIL_ENDPOINTS = {
+  gmailApiBaseUrl: DEFAULT_GMAIL_API_BASE_URL,
+  googleAuthorizeUrl: DEFAULT_GOOGLE_AUTHORIZE_URL,
+  googleTokenUrl: DEFAULT_GOOGLE_TOKEN_URL,
+} as const;
 
 export type DeadlineMode = 'early' | 'cycle';
 export type CountFrom = 'receipt_day' | 'next_day';
@@ -103,9 +117,10 @@ export type Config = {
   dbPath: string;
   objectsDir: string;
   freeeTokenPath: string;
-  gemini: { model: string; paidTierConfirmed: boolean; thinkingLevel: ThinkingLevel; mediaResolution: MediaResolution; maxOutputTokens: number };
-  // target は worker が使う事業所（既定 poc。G1 で prod に変える）。
-  freee: { pocCompanyId: number | null; prodCompanyId: number | null; target: FreeeTarget; dayBoundary: DayBoundary };
+  // baseUrl は Gemini API の接続先（末尾の / なし）。
+  gemini: { model: string; paidTierConfirmed: boolean; thinkingLevel: ThinkingLevel; mediaResolution: MediaResolution; maxOutputTokens: number; baseUrl: string };
+  // target は worker が使う事業所（既定 poc。G1 で prod に変える）。apiBaseUrl・authBaseUrl は接続先（末尾の / なし）。
+  freee: { pocCompanyId: number | null; prodCompanyId: number | null; target: FreeeTarget; dayBoundary: DayBoundary; apiBaseUrl: string; authBaseUrl: string };
   // fake は開発用（プロセス内のメモリだけ。freee を呼ばない）。
   provider: { kind: ProviderKind };
   ingest: { maxBytes: number };
@@ -152,7 +167,17 @@ export type Config = {
   // reserveMonths: 「月末に残す額」に積む予定支出の月数。includeUnplannedIncome: 予定外の収入の目安を残高に足すか（既定 false）。
   cashflow: { unplannedLookbackMonths: number; reserveMonths: number; includeUnplannedIncome: boolean };
   // メールからの証憑の取り込み。enabled = false なら daily も手動も積まない。accounts は [[mail.accounts]]（トークンはアカウントごと）。
-  mail: { enabled: boolean; provider: MailProvider; maxMessagesPerRun: number; extractHints: boolean; accounts: MailAccount[] };
+  // gmailApiBaseUrl・googleAuthorizeUrl・googleTokenUrl は接続先（末尾の / なし）。
+  mail: {
+    enabled: boolean;
+    provider: MailProvider;
+    maxMessagesPerRun: number;
+    extractHints: boolean;
+    accounts: MailAccount[];
+    gmailApiBaseUrl: string;
+    googleAuthorizeUrl: string;
+    googleTokenUrl: string;
+  };
   secrets: Secrets;
 };
 
@@ -187,8 +212,8 @@ type Table = Record<string, unknown>;
 // strings はカンマ区切り（前後の空白を取り、空要素は捨てる）、toml は TOML のインライン配列。
 type EnvType = 'string' | 'int' | 'bool' | 'strings' | 'toml';
 const KEY_TYPES: Record<string, Record<string, EnvType>> = {
-  gemini: { model: 'string', paid_tier_confirmed: 'bool', thinking_level: 'string', media_resolution: 'string', max_output_tokens: 'int' },
-  freee: { poc_company_id: 'int', prod_company_id: 'int', target: 'string', day_boundary: 'string' },
+  gemini: { model: 'string', paid_tier_confirmed: 'bool', thinking_level: 'string', media_resolution: 'string', max_output_tokens: 'int', base_url: 'string' },
+  freee: { poc_company_id: 'int', prod_company_id: 'int', target: 'string', day_boundary: 'string', api_base_url: 'string', auth_base_url: 'string' },
   provider: { kind: 'string' },
   ingest: { max_upload_bytes: 'int' },
   calendar: { deadline_mode: 'string', year_end_holidays: 'bool' },
@@ -209,15 +234,24 @@ const KEY_TYPES: Record<string, Record<string, EnvType>> = {
   reconcile: { verified_lookback_days: 'int', max_list_pages: 'int' },
   bank: { backfill_from: 'string', dedup_date_window_days: 'int', transfer_window_days: 'int', match_date_window_days: 'int', match_card_date_window_days: 'int' },
   cashflow: { unplanned_lookback_months: 'int', reserve_months: 'int', include_unplanned_income: 'bool' },
-  mail: { enabled: 'bool', provider: 'string', max_messages_per_run: 'int', extract_hints: 'bool', accounts: 'toml' },
+  mail: {
+    enabled: 'bool',
+    provider: 'string',
+    max_messages_per_run: 'int',
+    extract_hints: 'bool',
+    accounts: 'toml',
+    gmail_api_base_url: 'string',
+    google_authorize_url: 'string',
+    google_token_url: 'string',
+  },
 };
 // [paths] は環境変数では上書きしない（KEIHI_DATA_DIR を使う）。
 const KNOWN: Record<string, string[]> = {
   paths: ['data_dir'],
   ...Object.fromEntries(Object.entries(KEY_TYPES).map(([sec, keys]) => [sec, Object.keys(keys)])),
 };
-// 設定キーの上書き以外で知っている KEIHI_ の名前。
-const OTHER_ENV = ['KEIHI_CONFIG_DIR', 'KEIHI_DATA_DIR', 'KEIHI_BIND_HOST', 'KEIHI_INSECURE_HEADER_AUTH', 'KEIHI_MIGRATE_ON_START'];
+// 設定キーの上書き以外で知っている KEIHI_ の名前。KEIHI_RUN_UID・KEIHI_RUN_GID はコンテナの起動スクリプト（deploy/container/entrypoint.sh）が使う。
+const OTHER_ENV = ['KEIHI_CONFIG_DIR', 'KEIHI_DATA_DIR', 'KEIHI_BIND_HOST', 'KEIHI_INSECURE_HEADER_AUTH', 'KEIHI_MIGRATE_ON_START', 'KEIHI_RUN_UID', 'KEIHI_RUN_GID'];
 const SECRET_ENV = ['GEMINI_API_KEY', 'FREEE_CLIENT_ID', 'FREEE_CLIENT_SECRET', 'GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET'] as const;
 const ACCESS_TEAM_DOMAIN_RE = /^[a-z0-9-]+\.cloudflareaccess\.com$/;
 const MAIL_ACCOUNT_KEYS = ['id', 'label', 'query', 'since'];
@@ -376,6 +410,23 @@ function optPort(t: Table, sec: string, key: string): number | null {
   return v;
 }
 
+// 接続先の URL。https:// だけ（http:// は 127.0.0.1・localhost・[::1] のときだけ）。末尾の / は取り除く。
+const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
+function optBaseUrl(t: Table, sec: string, key: string): string | null {
+  const v = optString(t, sec, key);
+  if (v === null) return null;
+  const msg = `${where(t, sec, key)} は https:// で始まる URL で指定する（http:// は 127.0.0.1・localhost・[::1] だけ）`;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    throw new ConfigError(msg);
+  }
+  const ok = (u.protocol === 'https:' && /^https:\/\//i.test(v)) || (u.protocol === 'http:' && /^http:\/\//i.test(v) && LOOPBACK_HOSTS.includes(u.hostname));
+  if (!ok || !u.hostname) throw new ConfigError(msg);
+  return v.replace(/\/+$/, '');
+}
+
 // YYYY-MM-DD で、暦にある日付。
 function optDate(t: Table, sec: string, key: string): string | null {
   const v = section(t, sec)[key];
@@ -419,6 +470,9 @@ function readMail(t: Table): Config['mail'] {
     maxMessagesPerRun: optIntUpTo(t, 'mail', 'max_messages_per_run', MAX_MAIL_MAX_MESSAGES_PER_RUN) ?? DEFAULT_MAIL_MAX_MESSAGES_PER_RUN,
     extractHints: optBool(t, 'mail', 'extract_hints') ?? true,
     accounts,
+    gmailApiBaseUrl: optBaseUrl(t, 'mail', 'gmail_api_base_url') ?? DEFAULT_GMAIL_API_BASE_URL,
+    googleAuthorizeUrl: optBaseUrl(t, 'mail', 'google_authorize_url') ?? DEFAULT_GOOGLE_AUTHORIZE_URL,
+    googleTokenUrl: optBaseUrl(t, 'mail', 'google_token_url') ?? DEFAULT_GOOGLE_TOKEN_URL,
   };
 }
 
@@ -506,12 +560,15 @@ export function loadConfig(opts: LoadOptions = {}): Config {
       thinkingLevel: optEnum(t, 'gemini', 'thinking_level', LEVELS) ?? DEFAULT_THINKING_LEVEL,
       mediaResolution: optEnum(t, 'gemini', 'media_resolution', LEVELS) ?? DEFAULT_MEDIA_RESOLUTION,
       maxOutputTokens: optPositiveInt(t, 'gemini', 'max_output_tokens') ?? DEFAULT_MAX_OUTPUT_TOKENS,
+      baseUrl: optBaseUrl(t, 'gemini', 'base_url') ?? DEFAULT_GEMINI_BASE_URL,
     },
     freee: {
       pocCompanyId,
       prodCompanyId,
       target: optEnum(t, 'freee', 'target', ['poc', 'prod'] as const) ?? 'poc',
       dayBoundary: optEnum(t, 'freee', 'day_boundary', ['jst'] as const) ?? 'jst',
+      apiBaseUrl: optBaseUrl(t, 'freee', 'api_base_url') ?? DEFAULT_FREEE_API_BASE_URL,
+      authBaseUrl: optBaseUrl(t, 'freee', 'auth_base_url') ?? DEFAULT_FREEE_AUTH_BASE_URL,
     },
     provider: { kind: optEnum(t, 'provider', 'kind', ['freee', 'fake'] as const) ?? 'freee' },
     ingest: { maxBytes: optPositiveInt(t, 'ingest', 'max_upload_bytes') ?? DEFAULT_MAX_UPLOAD_BYTES },

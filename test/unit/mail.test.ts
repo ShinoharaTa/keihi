@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { verifyAudit } from '../../src/audit.ts';
-import type { MailAccount } from '../../src/config.ts';
+import { DEFAULT_MAIL_ENDPOINTS, type MailAccount } from '../../src/config.ts';
 import { openDb, type Db } from '../../src/db/index.ts';
 import { migrate } from '../../src/db/migrate.ts';
 import { enqueue, getJob, type Job } from '../../src/jobs/queue.ts';
@@ -76,7 +76,7 @@ const fetchOnce = (opts: { account?: MailAccount; max?: number; now?: Date } = {
   });
 
 const mailDeps = (accounts: MailAccount[] = [ACCOUNT], enabled = true, max = 100) => ({
-  mail: { enabled, provider: 'gmail_api' as const, maxMessagesPerRun: max, extractHints: true, accounts },
+  mail: { enabled, provider: 'gmail_api' as const, maxMessagesPerRun: max, extractHints: true, accounts, ...DEFAULT_MAIL_ENDPOINTS },
   config: CONFIG,
   objectsDir,
   client: clientFor,
