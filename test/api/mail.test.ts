@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Hono, MiddlewareHandler } from 'hono';
-import type { Config, MailAccount } from '../../src/config.ts';
+import { DEFAULT_MAIL_ENDPOINTS, type Config, type MailAccount } from '../../src/config.ts';
 import { openDb, type Db } from '../../src/db/index.ts';
 import { ulid } from '../../src/db/ids.ts';
 import { migrate } from '../../src/db/migrate.ts';
@@ -48,7 +48,7 @@ function make(mail?: Config['mail']) {
     now: () => clock,
   });
 }
-const enabled = (accounts = ACCOUNTS): Config['mail'] => ({ enabled: true, provider: 'gmail_api', maxMessagesPerRun: 100, extractHints: true, accounts });
+const enabled = (accounts = ACCOUNTS): Config['mail'] => ({ enabled: true, provider: 'gmail_api', maxMessagesPerRun: 100, extractHints: true, accounts, ...DEFAULT_MAIL_ENDPOINTS });
 
 before(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'keihi-mail-api-'));

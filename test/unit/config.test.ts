@@ -5,7 +5,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ConfigError, DEFAULT_MAX_UPLOAD_BYTES, dumpConfig, loadConfig, requireFreee, requireGemini, requireGmail } from '../../src/config.ts';
+import {
+  ConfigError,
+  DEFAULT_MAIL_ENDPOINTS,
+  DEFAULT_MAX_UPLOAD_BYTES,
+  dumpConfig,
+  loadConfig,
+  requireFreee,
+  requireGemini,
+  requireGmail,
+} from '../../src/config.ts';
 
 const GEMINI_KEY = 'AIzaTEST-not-a-real-key-0123456789';
 const CLIENT_ID = 'client-id-TEST-123456';
@@ -95,7 +104,14 @@ describe('loadConfig', () => {
 describe('worker の配線（[freee] target / day_boundary、[provider] kind、[gemini] thinking_level / media_resolution）', () => {
   test('既定は poc / jst / freee / low / medium', async () => {
     const cfg = loadConfig({ env: {}, configDir: await dir(null, null) });
-    assert.deepEqual(cfg.freee, { pocCompanyId: null, prodCompanyId: null, target: 'poc', dayBoundary: 'jst' });
+    assert.deepEqual(cfg.freee, {
+      pocCompanyId: null,
+      prodCompanyId: null,
+      target: 'poc',
+      dayBoundary: 'jst',
+      apiBaseUrl: 'https://api.freee.co.jp',
+      authBaseUrl: 'https://accounts.secure.freee.co.jp/public_api',
+    });
     assert.deepEqual(cfg.provider, { kind: 'freee' });
     assert.equal(cfg.gemini.thinkingLevel, 'low');
     assert.equal(cfg.gemini.mediaResolution, 'medium');
@@ -253,7 +269,7 @@ describe('[backup] / [retention]', () => {
 describe('[mail]', () => {
   const load = (toml: string) => loadConfig({ env: {}, configDir: dir2(toml) });
   test('既定: 無効、gmail_api、100 通、手がかりあり、アカウント 0 件', () => {
-    assert.deepEqual(load('').mail, { enabled: false, provider: 'gmail_api', maxMessagesPerRun: 100, extractHints: true, accounts: [] });
+    assert.deepEqual(load('').mail, { enabled: false, provider: 'gmail_api', maxMessagesPerRun: 100, extractHints: true, accounts: [], ...DEFAULT_MAIL_ENDPOINTS });
   });
   test('[[mail.accounts]] を 2 件（label の既定は keihi、query の既定は空、since は無ければ null）', () => {
     const cfg = load(
@@ -269,6 +285,7 @@ describe('[mail]', () => {
         { id: 'personal', label: 'keihi', query: '', since: null },
         { id: 'work-1', label: '経費', query: 'has:attachment', since: '2026-10-01' },
       ],
+      ...DEFAULT_MAIL_ENDPOINTS,
     });
   });
   test('provider = "imap" は起動時エラー（mail_provider_not_implemented）', () => {
@@ -376,6 +393,52 @@ describe('環境変数（コンテナ用）', () => {
     assert.match(msgOf(() => load('', { KEIHI_PATHS_DATA_DIR: '/x' })), /KEIHI_PATHS_DATA_DIR は知らない名前/);
     // 知っている名前と、KEIHI_ で始まらない名前は通す
     load('', { KEIHI_INSECURE_HEADER_AUTH: '1', KEIHI_MIGRATE_ON_START: '1', KEIHI_BIND_HOST: '127.0.0.1', PATH: '/usr/bin', LOG_FORMAT: 'json' });
+    // コンテナの起動スクリプト（deploy/container/entrypoint.sh）が使う名前も通す
+    load('', { KEIHI_RUN_UID: '1000', KEIHI_RUN_GID: '1000' });
+  });
+  test('接続先の URL: 既定は本物の接続先。環境変数と config.toml で替えられ、末尾の / は取り除く', () => {
+    const d = load('', {});
+    assert.equal(d.freee.apiBaseUrl, 'https://api.freee.co.jp');
+    assert.equal(d.freee.authBaseUrl, 'https://accounts.secure.freee.co.jp/public_api');
+    assert.equal(d.gemini.baseUrl, 'https://generativelanguage.googleapis.com/v1beta');
+    assert.equal(d.mail.gmailApiBaseUrl, 'https://gmail.googleapis.com/gmail/v1/users/me');
+    assert.equal(d.mail.googleAuthorizeUrl, 'https://accounts.google.com/o/oauth2/v2/auth');
+    assert.equal(d.mail.googleTokenUrl, 'https://oauth2.googleapis.com/token');
+    const c = load('[freee]\napi_base_url = "https://toml.example.com/"\n', {
+      KEIHI_FREEE_AUTH_BASE_URL: 'https://auth.example.com/public_api/',
+      KEIHI_GEMINI_BASE_URL: 'https://gemini.example.com/v1beta//',
+      KEIHI_MAIL_GMAIL_API_BASE_URL: 'https://gmail.example.com/gmail/v1/users/me',
+      KEIHI_MAIL_GOOGLE_AUTHORIZE_URL: 'https://accounts.example.com/o/oauth2/v2/auth',
+      KEIHI_MAIL_GOOGLE_TOKEN_URL: 'https://oauth2.example.com/token',
+    });
+    assert.equal(c.freee.apiBaseUrl, 'https://toml.example.com');
+    assert.equal(c.freee.authBaseUrl, 'https://auth.example.com/public_api');
+    assert.equal(c.gemini.baseUrl, 'https://gemini.example.com/v1beta');
+    assert.equal(c.mail.gmailApiBaseUrl, 'https://gmail.example.com/gmail/v1/users/me');
+    assert.equal(c.mail.googleAuthorizeUrl, 'https://accounts.example.com/o/oauth2/v2/auth');
+    assert.equal(c.mail.googleTokenUrl, 'https://oauth2.example.com/token');
+    assert.equal(load('[gemini]\nbase_url = "https://toml.example.com"\n', { KEIHI_GEMINI_BASE_URL: 'https://env.example.com' }).gemini.baseUrl, 'https://env.example.com');
+  });
+  test('接続先の URL: http:// は 127.0.0.1・localhost・[::1] だけ。それ以外の http・URL でない値は拒否', () => {
+    assert.equal(load('', { KEIHI_FREEE_API_BASE_URL: 'http://127.0.0.1:18080/' }).freee.apiBaseUrl, 'http://127.0.0.1:18080');
+    assert.equal(load('', { KEIHI_GEMINI_BASE_URL: 'http://localhost:9000/v1beta' }).gemini.baseUrl, 'http://localhost:9000/v1beta');
+    assert.equal(load('', { KEIHI_MAIL_GOOGLE_TOKEN_URL: 'http://[::1]:9000/token' }).mail.googleTokenUrl, 'http://[::1]:9000/token');
+    for (const [name, v] of [
+      ['KEIHI_FREEE_API_BASE_URL', 'http://example.com'],
+      ['KEIHI_FREEE_AUTH_BASE_URL', 'http://127.0.0.2'],
+      ['KEIHI_GEMINI_BASE_URL', 'ftp://example.com'],
+      ['KEIHI_MAIL_GMAIL_API_BASE_URL', 'example.com/gmail'],
+      ['KEIHI_MAIL_GOOGLE_AUTHORIZE_URL', 'https:example.com'],
+      ['KEIHI_MAIL_GOOGLE_TOKEN_URL', 'not a url'],
+    ] as const) {
+      assert.match(msgOf(() => load('', { [name]: v })), new RegExp(`環境変数 ${name} は https:// で始まる URL`), `${name}=${v}`);
+    }
+    assert.match(msgOf(() => load('[freee]\napi_base_url = "http://example.com"\n', {})), /config.toml の freee.api_base_url は https:\/\/ で始まる URL/);
+    // userinfo・クエリ・フラグメント・前後の空白は拒否
+    assert.match(msgOf(() => load('', { KEIHI_FREEE_API_BASE_URL: 'https://user:pass@example.com' })), /KEIHI_FREEE_API_BASE_URL にユーザー名・パスワード・クエリ・フラグメントは付けられない/);
+    assert.match(msgOf(() => load('', { KEIHI_GEMINI_BASE_URL: 'https://example.com/v1beta?key=x' })), /KEIHI_GEMINI_BASE_URL にユーザー名・パスワード・クエリ・フラグメントは付けられない/);
+    assert.match(msgOf(() => load('', { KEIHI_MAIL_GMAIL_API_BASE_URL: 'https://example.com/gmail#x' })), /KEIHI_MAIL_GMAIL_API_BASE_URL にユーザー名・パスワード・クエリ・フラグメントは付けられない/);
+    assert.match(msgOf(() => load('', { KEIHI_MAIL_GOOGLE_TOKEN_URL: ' https://example.com/token' })), /KEIHI_MAIL_GOOGLE_TOKEN_URL の前後に空白がある/);
   });
   test('KEIHI_CONFIG_DIR・KEIHI_DATA_DIR の優先順位（引数 > 環境変数 > config.toml > 既定）', () => {
     const d = dir2('[paths]\ndata_dir = "/from/toml"\n[web]\nport = 18802\n');

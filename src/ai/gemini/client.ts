@@ -9,12 +9,13 @@
 //   応答は schema.ts の構造化出力（responseJsonSchema）で受ける。応答の検証は呼び出し側が validate.ts で行う。
 // - generateContent に「保存しない（store: false）」相当のパラメータは無い（Interactions API の store は使わない）ので付けない。
 import { createHash } from 'node:crypto';
-import { requireGemini, type Config } from '../../config.ts';
+import { DEFAULT_GEMINI_BASE_URL, requireGemini, type Config } from '../../config.ts';
 import { deriveForAi } from './derive.ts';
 import { buildPrompt, SYSTEM_INSTRUCTION } from './prompt.ts';
 import { buildResponseSchema, type SchemaAccount } from './schema.ts';
 
-export const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+// 既定の接続先（[gemini] base_url で替えられる）。
+export const DEFAULT_BASE_URL = DEFAULT_GEMINI_BASE_URL;
 
 export type ThinkingLevel = 'low' | 'medium' | 'high';
 export type MediaResolution = 'low' | 'medium' | 'high';
@@ -210,7 +211,7 @@ export function createGeminiFromConfig(cfg: Config, opts: { fetch?: typeof fetch
     thinkingLevel: cfg.gemini.thinkingLevel,
     mediaResolution: cfg.gemini.mediaResolution,
     maxOutputTokens: cfg.gemini.maxOutputTokens,
-    client: createGeminiClient({ apiKey: g.apiKey, fetch: opts.fetch, baseUrl: opts.baseUrl, timeoutMs: opts.timeoutMs }),
+    client: createGeminiClient({ apiKey: g.apiKey, fetch: opts.fetch, baseUrl: opts.baseUrl ?? cfg.gemini.baseUrl, timeoutMs: opts.timeoutMs }),
   };
 }
 

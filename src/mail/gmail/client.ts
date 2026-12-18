@@ -4,9 +4,11 @@
 // - 429・5xx・ネットワークの失敗と、403 の rateLimitExceeded / userRateLimitExceeded は GmailRetryableError（ジョブの再試行）。
 // - それ以外の 4xx は GmailApiError（1 通の取得の失敗として扱う。src/mail/ingest.ts）。
 // - アクセストークンは例外メッセージに出さない。本文も出さない（HTTP の状態とエラーの reason だけ）。
+import { DEFAULT_GMAIL_API_BASE_URL } from '../../config.ts';
 import { GmailAuthError, GmailRetryableError, type GmailTokenProvider } from './auth.ts';
 
-export const API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
+// 既定の接続先（[mail] gmail_api_base_url で替えられる）。
+export const API_BASE = DEFAULT_GMAIL_API_BASE_URL;
 export const API_TIMEOUT_MS = 60_000;
 
 export class GmailApiError extends Error {
@@ -51,8 +53,9 @@ export function decodeBase64Url(s: string): Uint8Array {
   return new Uint8Array(Buffer.from(s, 'base64url'));
 }
 
-export function createGmailClient(opts: { tokens: GmailTokenProvider; fetch?: typeof fetch; timeoutMs?: number }): GmailClient {
+export function createGmailClient(opts: { tokens: GmailTokenProvider; fetch?: typeof fetch; timeoutMs?: number; apiBase?: string }): GmailClient {
   const doFetch = opts.fetch ?? fetch;
+  const apiBase = opts.apiBase ?? API_BASE;
   const call = async (pathAndQuery: string): Promise<unknown> => {
     const label = pathAndQuery.split('?')[0]!.replace(/\/messages\/[^/]+/, '/messages/:id').replace(/\/attachments\/[^/]+/, '/attachments/:id');
     let force = false;
@@ -60,7 +63,7 @@ export function createGmailClient(opts: { tokens: GmailTokenProvider; fetch?: ty
       const token = await opts.tokens.get({ force });
       let res: Response;
       try {
-        res = await doFetch(`${API_BASE}${pathAndQuery}`, {
+        res = await doFetch(`${apiBase}${pathAndQuery}`, {
           headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
           signal: AbortSignal.timeout(opts.timeoutMs ?? API_TIMEOUT_MS),
         });

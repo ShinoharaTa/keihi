@@ -20,7 +20,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig } from '../config.ts';
 import { openDb, type Db } from '../db/index.ts';
-import { TOKEN_URL, TokenStore, buildAuthorizeUrl, exchangeCode } from '../providers/freee/auth.ts';
+import { TokenStore, buildAuthorizeUrl, exchangeCode, freeeAuthUrls } from '../providers/freee/auth.ts';
 import { budgetedFetch, createBudget } from '../providers/freee/budget.ts';
 import { freeeTokenPaths } from '../providers/freee/provider.ts';
 import { setReauthRequired } from '../providers/freee/state.ts';
@@ -106,15 +106,16 @@ async function freeeAuth(argv: string[], deps: CliDeps): Promise<number> {
     }
 
     const baseFetch = deps.fetch ?? fetch;
-    const doFetch = db ? budgetedFetch(createBudget({ db }), 'auth', new URL(TOKEN_URL).pathname, baseFetch) : baseFetch;
+    const { authorizeUrl, tokenUrl } = freeeAuthUrls(cfg.freee.authBaseUrl);
+    const doFetch = db ? budgetedFetch(createBudget({ db }), 'auth', new URL(tokenUrl).pathname, baseFetch) : baseFetch;
 
     log(`対象の事業所: ${company}`);
     log('次の URL をスマホのブラウザで開き、事業所を選んで許可する:');
-    log(buildAuthorizeUrl(clientId));
+    log(buildAuthorizeUrl(clientId, undefined, authorizeUrl));
     const code = (await (deps.readCode ?? readLine)('画面に表示された認可コードを貼り付けて Enter: ')).trim();
     if (!code) throw new Error('認可コードが空');
     secrets.push(code);
-    const token = await exchangeCode({ clientId, clientSecret }, code, { fetch: doFetch });
+    const token = await exchangeCode({ clientId, clientSecret }, code, { fetch: doFetch, tokenUrl });
     secrets.push(token.access_token, token.refresh_token);
     if (token.company_id === null) throw new Error('応答に company_id が無い（prompt=select_company で事業所を選んだか確かめる）。保存しない');
     if (token.company_id !== company) throw new Error(`選んだ事業所（${token.company_id}）が対象（${company}）と違う。保存しない`);
@@ -179,12 +180,12 @@ async function gmailAuth(argv: string[], deps: CliDeps): Promise<number> {
     secrets.push(pkce.verifier);
     log(`対象のアカウント: ${accountId}`);
     log('次の URL をスマホのブラウザで開き、取り込むアカウントを選んで許可する:');
-    log(buildGmailAuthorizeUrl(clientId, pkce));
+    log(buildGmailAuthorizeUrl(clientId, pkce, cfg.mail.googleAuthorizeUrl));
     log('許可した後に http://127.0.0.1:8797/ のページがつながらずに止まる。そのアドレスバーの URL をまるごとコピーする。');
     const pasted = (await (deps.readCode ?? readLine)('止まったページの URL（か code）を貼り付けて Enter: ')).trim();
     const code = parseAuthResponse(pasted, pkce.state);
     secrets.push(code, pasted);
-    const token = await exchangeGmailCode({ clientId, clientSecret }, code, pkce.verifier, { fetch: doFetch });
+    const token = await exchangeGmailCode({ clientId, clientSecret }, code, pkce.verifier, { fetch: doFetch, tokenUrl: cfg.mail.googleTokenUrl });
     secrets.push(token.access_token, token.refresh_token);
     if (!token.scope.split(/\s+/).includes(GMAIL_SCOPE)) throw new Error('権限のチェックが外されています。やり直してください（「Gmail のメールの閲覧」にチェックを入れて許可する）。保存しない');
     const { tokenPath, lockPath } = gmailTokenPaths(cfg.dataDir, accountId);
@@ -193,7 +194,8 @@ async function gmailAuth(argv: string[], deps: CliDeps): Promise<number> {
     if (db) setGmailReauthRequired(db, accountId, false);
     log(`保存した: ${store.path}（0600）。scope=${token.scope}`);
     try {
-      const client = createGmailClient({ tokens: createGmailTokenProvider({ store, creds: { clientId, clientSecret }, fetch: doFetch }), fetch: doFetch });
+      const tokens = createGmailTokenProvider({ store, creds: { clientId, clientSecret }, fetch: doFetch, tokenUrl: cfg.mail.googleTokenUrl });
+      const client = createGmailClient({ tokens, fetch: doFetch, apiBase: cfg.mail.gmailApiBaseUrl });
       log(`認可したアカウント: ${(await client.getProfile()).emailAddress}`);
     } catch (e) {
       log(`アカウントのアドレスを取れなかった（トークンは保存済み）: ${e instanceof Error ? e.message : String(e)}`);

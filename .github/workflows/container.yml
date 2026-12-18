@@ -1,5 +1,7 @@
-# コンテナイメージがリポジトリのコードからビルドでき、起動・ヘルスチェック・停止・データの保持が通ることを確かめる。
-# 外部の API は呼ばない（シークレットを使わない）。イメージの公開はしない。
+# コンテナイメージがリポジトリのコードからビルドでき、起動・ヘルスチェック・停止・データの保持が通ることを確かめる（smoke）。
+# main への push では、smoke が通った後にイメージを GHCR に push する（publish。DEPLOYMENT.md §1）。
+# push ごとに <commit の SHA> のタグを付け、latest はその commit がまだ main の先頭のときだけ付け替える。
+# 外部の API は呼ばない（シークレットは GITHUB_TOKEN だけ）。
 name: container
 
 on:
@@ -16,6 +18,50 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: ビルドと動作確認
         run: tools/docker/smoke.sh
+
+  publish:
+    needs: smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # packages: write を持つジョブなので、action は commit の SHA に固定する
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # owner は小文字で書く（GHCR のイメージ名は小文字だけ）。provenance を付けない（単一の linux/amd64 のマニフェストにする）
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ghcr.io/shinoharata/keihi:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      # push ごとに SHA のタグは必ず付ける。latest は、この commit がまだ main の先頭のときだけ付け替える
+      # （後の push の publish が先に終わっていたら、古い commit で latest を上書きしない）。
+      - name: latest を付け替える（main の先頭のときだけ）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          if [ "$head" != "${{ github.sha }}" ]; then
+            echo "main の先頭（$head）がこの commit ではないので、latest は付け替えない"
+            exit 0
+          fi
+          img=ghcr.io/shinoharata/keihi
+          docker pull "$img:${{ github.sha }}"
+          docker tag "$img:${{ github.sha }}" "$img:latest"
+          docker push "$img:latest"

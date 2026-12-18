@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createGeminiClient, type Gemini } from '../../src/ai/gemini/client.ts';
-import { ConfigError, type MailAccount } from '../../src/config.ts';
+import { ConfigError, DEFAULT_MAIL_ENDPOINTS, type MailAccount } from '../../src/config.ts';
 import { openDb, type Db } from '../../src/db/index.ts';
 import { migrate } from '../../src/db/migrate.ts';
 import { enqueue, getJob, type Job } from '../../src/jobs/queue.ts';
@@ -317,7 +317,7 @@ describe('Gemini の失敗と再試行', () => {
     gm.add({ id: 'm1', internalMs: T1, text: ORDER_TEXT });
     const run = async (extractHints: boolean) => {
       const h = createFetchMailHandler(() => ({
-        mail: { enabled: true, provider: 'gmail_api' as const, maxMessagesPerRun: 100, extractHints, accounts: [ACCOUNT] },
+        mail: { enabled: true, provider: 'gmail_api' as const, maxMessagesPerRun: 100, extractHints, accounts: [ACCOUNT], ...DEFAULT_MAIL_ENDPOINTS },
         config: CONFIG, objectsDir, client: clientFor, gemini, log: () => {},
       }));
       const id = enqueue(db, 'fetch_mail', 'personal', { now: NOW });

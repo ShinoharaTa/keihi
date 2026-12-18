@@ -23,10 +23,12 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # --- 実行イメージ ---
 FROM ${NODE_IMAGE} AS runtime
-# curl は Coolify の画面で設定するヘルスチェック用（コンテナの中で実行される）
+# curl はヘルスチェック用（Docker の HEALTHCHECK と、Proxmox の pct exec から叩くとき）。
+# setpriv（util-linux）は起動スクリプトが root から KEIHI_RUN_UID に切り替えるのに使う。無ければビルドを止める。
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && command -v setpriv >/dev/null
 WORKDIR /app
 ENV NODE_ENV=production \
     APP_ENV=production \
@@ -41,12 +43,17 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 COPY --from=build /app/pwa/dist ./pwa/dist
-# /data が永続化の対象（SQLite・原本・OAuth のトークン）。名前付きボリュームは最初のマウントでこの所有者を引き継ぐ。
+COPY --chmod=0755 deploy/container/entrypoint.sh /usr/local/bin/keihi-entrypoint
+# /data が永続化の対象（SQLite・原本・OAuth のトークン）。所有者とモードは起動スクリプトがそろえる（root で起動したとき）。
+# ここでの chown は docker run --user 1000:1000 で名前付きボリュームを初めて付けるとき用（Proxmox の mount point には効かない）。
 RUN mkdir -p /data /config && chown node:node /data
-USER node
+# USER は置かない。root で起動し、起動スクリプトが KEIHI_RUN_UID（既定 1000 = node）に切り替える（Proxmox は User を使わないので、Docker でも同じ経路にする）。
 VOLUME ["/data"]
 EXPOSE 8795
+# Docker で動かすとき用。Proxmox は使わない。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${KEIHI_WEB_PORT:-8795}/health/ready" || exit 1
-# シェルを挟まない（node が PID 1 で SIGTERM を受ける）
+STOPSIGNAL SIGTERM
+# 起動スクリプトも node も exec で置き換わる（node が PID 1 で SIGTERM を受ける）
+ENTRYPOINT ["/usr/local/bin/keihi-entrypoint"]
 CMD ["node", "src/web/main.ts"]

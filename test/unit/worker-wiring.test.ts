@@ -10,7 +10,7 @@ import { ulid } from '../../src/db/ids.ts';
 import { migrate } from '../../src/db/migrate.ts';
 import { enqueue, getJob } from '../../src/jobs/queue.ts';
 import { putObject } from '../../src/storage/objects.ts';
-import { buildProvider, createRuntime, runWith } from '../../src/worker/main.ts';
+import { buildGmailClient, buildProvider, buildTokenRefresher, createRuntime, runWith } from '../../src/worker/main.ts';
 
 const T0 = new Date('2026-10-16T03:00:00.000Z');
 let root: string;
@@ -52,6 +52,48 @@ describe('buildProvider', () => {
     assert.ok(!('calls' in buildProvider(ok, db)));
     db.close();
   });
+});
+
+test('接続先の URL の設定（[freee] api_base_url / auth_base_url、[gemini] base_url、[mail] gmail_api_base_url / google_token_url）が呼び出しに届く', async () => {
+  const cfg = await cfgWith(
+    [
+      '[freee]', 'poc_company_id = 1', 'api_base_url = "http://127.0.0.1:9/freee-api"', 'auth_base_url = "http://127.0.0.1:9/freee-auth"',
+      '[gemini]', 'paid_tier_confirmed = true', 'base_url = "http://127.0.0.1:9/gemini"',
+      '[mail]', 'gmail_api_base_url = "http://127.0.0.1:9/gmail"', 'google_token_url = "http://127.0.0.1:9/google-token"',
+    ].join('\n'),
+    'FREEE_CLIENT_ID=a\nFREEE_CLIENT_SECRET=b\nGEMINI_API_KEY=k\nGMAIL_CLIENT_ID=c\nGMAIL_CLIENT_SECRET=d\n',
+  );
+  await mkdir(cfg.dataDir);
+  // どちらのトークンも期限切れ（作った時刻が 0）にして、トークンエンドポイントを呼ばせる。
+  const old = { access_token: 'old', refresh_token: 'r', token_type: 'bearer', expires_in: 1, created_at: 0, scope: '' };
+  for (const f of ['freee-token.json', 'gmail-token-main.json']) {
+    await writeFile(path.join(cfg.dataDir, f), JSON.stringify({ ...old, company_id: 1 }), { mode: 0o600 });
+  }
+  const urls: string[] = [];
+  const fakeFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.endsWith('/freee-auth/token') || url.endsWith('/google-token')) {
+      return Response.json({ access_token: 'new', refresh_token: 'r2', token_type: 'bearer', expires_in: 3600, company_id: 1 });
+    }
+    if (url.endsWith('/gmail/profile')) return Response.json({ emailAddress: 'you@example.com' });
+    return new Response('{}', { status: 500 });
+  }) as typeof fetch;
+  const db = openDb(':memory:');
+  migrate(db);
+  await buildTokenRefresher(cfg, db, { fetch: fakeFetch })!();
+  assert.equal((await buildGmailClient(cfg, 'main', { fetch: fakeFetch }).getProfile()).emailAddress, 'you@example.com');
+  const gemini = createRuntime(cfg, db, { fetch: fakeFetch }).gemini();
+  await gemini.client
+    .generate({ model: 'm', systemInstruction: '', prompt: 'x', responseJsonSchema: {}, thinkingLevel: 'low', mediaResolution: 'medium', maxOutputTokens: 1 })
+    .catch(() => {});
+  assert.deepEqual(urls, [
+    'http://127.0.0.1:9/freee-auth/token',
+    'http://127.0.0.1:9/google-token',
+    'http://127.0.0.1:9/gmail/profile',
+    'http://127.0.0.1:9/gemini/models/m:generateContent',
+  ]);
+  db.close();
 });
 
 test('runWith: upload_receipt に設定の Provider（fake）が渡る', async () => {
