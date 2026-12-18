@@ -197,7 +197,7 @@ pct exec <CTID> -- curl -fsS http://127.0.0.1:<ポート>/health/ready          
 
 - ファイルは `src/db/migrations/NNNN_*.sql`。適用済みかは DB の `schema_migrations`（内容の sha256 も記録し、適用後に書き換えられていたら止まる）。
 - **既定は起動時に自動**（`KEIHI_MIGRATE_ON_START=1`）。当たり終わるまで待ち受けを始めない。
-- 手で当てるとき:
+- 手で当てるとき（既存の DB に、足りない分だけを当てる場合に限る。空の DB は自動の方で作る）:
   1. `KEIHI_MIGRATE_ON_START=0` にして CT を起動する（未適用のものがあれば `/health/ready` は 503 `migrations`）。
   2. Proxmox のホストで:
      ```sh
