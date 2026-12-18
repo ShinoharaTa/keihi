@@ -28,14 +28,16 @@ Proxmox 側で GHCR の認証を設定する。Proxmox の「Pull from OCI regis
 
 ## 2. 起動のしかた（root で起動し、非 root で動く）
 
-Proxmox はイメージの Entrypoint・Cmd・Env・WorkingDir・StopSignal を使い、**User・Volumes・ExposedPorts・Healthcheck は使わない**。
-そのため CT のプロセスは root（CT の中の uid 0）で起動し、新しく付けた mount point の所有者も root になる。
+Proxmox はイメージの Entrypoint・Cmd・Env・WorkingDir・StopSignal を使い、**User・Volumes・ExposedPorts・Healthcheck は使わない**（公開の資料から。実機では未確認）。
+そのため CT のプロセスは root（CT の中の uid 0）で起動し、新しく付けた mount point の所有者も root になる、と考えて作ってある（公開の資料から。実機では未確認）。
 
 イメージの Entrypoint は `/usr/local/bin/keihi-entrypoint`（`deploy/container/entrypoint.sh`）、Cmd は `node src/web/main.ts`、WorkingDir は `/app`。
 
-- **root で起動したとき**: `KEIHI_DATA_DIR`（既定 `/data`）を作り、そのディレクトリの所有者が `KEIHI_RUN_UID:KEIHI_RUN_GID`（既定 `1000:1000`）で
-  なければ中身ごと `chown` する（ディレクトリ自体が合っていれば再帰しない）。モードを `0700` にし、`setpriv` でその uid / gid に切り替えて実行する。
-  `HOME` が未設定か `/root` なら `/tmp` にする。
+- **root で起動したとき**: `KEIHI_DATA_DIR`（既定 `/data`）を作り、その下で所有者が `KEIHI_RUN_UID:KEIHI_RUN_GID`（既定 `1000:1000`）で
+  ないものを**起動のたびに**すべて `chown` する（違うものだけ。下の別のマウントは越えず、シンボリックリンクは辿らない）。
+  直せないもの（unprivileged の CT で nobody に見えるファイルなど）があれば、1 行のエラーで終了コード 1。
+  `/data` 自体のモードを `0700` にし、`setpriv`（`--no-new-privs`）でその uid / gid に切り替えて実行する。`HOME` が未設定か `/root` なら `/tmp` にする。
+- `KEIHI_DATA_DIR` は絶対パスで、`/`・`/app`（とその下）・`/usr`・`/etc`・`/var`・`/tmp` などのシステムの場所は拒否する（終了コード 1）。
 - **root 以外で起動したとき**（`docker run --user` など）: 何も変えない。`/data` に書けなければ `keihi-entrypoint: /data に書けない（uid=…）` を 1 行出して終了コード 1。
 - `KEIHI_RUN_UID`・`KEIHI_RUN_GID` が数字でない・`0` のときは、1 行のエラーで終了コード 1。
 - どちらも `exec` で置き換えるので、プロセスは 1 つ（node が PID 1 で SIGTERM を受ける）。
@@ -55,19 +57,19 @@ curl -s http://127.0.0.1:18795/health/ready     # {"status":"ok"}
 ## 3. Proxmox での作り方
 
 1. **イメージを取る**: ストレージ（CT Templates を置けるもの）の「CT Templates」→「Pull from OCI registry」で
-   `ghcr.io/shinoharata/keihi:<SHA>` を取る（§1 の公開設定が先に要る）。
+   `ghcr.io/shinoharata/keihi:<SHA>` を取る（§1 の公開設定が先に要る。画面の名前は公開の資料から。実機では未確認）。
 2. **CT を作る**: 取ったテンプレートから作る。**Unprivileged container** にする。
 3. **mount point を付ける**: CT の Resources に mount point を足し、Path を **`/data`** にする。**ローカルディスク**のストレージに置く
-   （NFS・SMB の上に SQLite を置かない）。新しい mount point は root 所有で空だが、起動スクリプトがそろえる（§2）。
+   （NFS・SMB の上に SQLite を置かない）。新しい mount point は root 所有で空（公開の資料から。実機では未確認）だが、起動スクリプトがそろえる（§2）。
    Proxmox のバックアップの対象にするかは §13 の 2 と合わせて決める。
-4. **環境変数を入れる**: CT の Options → Environment に §4 の変数を入れる。
-   **ここに入れた値は CT の設定ファイル（`/etc/pve/lxc/<CTID>.conf`）に平文で残る。** シークレットを入れる場合は、
+4. **環境変数を入れる**: CT の Options → Environment（公開の資料から。実機では未確認） に §4 の変数を入れる。
+   **ここに入れた値は CT の設定ファイル（`/etc/pve/lxc/<CTID>.conf`）に平文で残る**（公開の資料から。実機では未確認）。 シークレットを入れる場合は、
    Proxmox の管理者権限を持つ人・設定のバックアップを見られる人には読める、と考える。
 5. **ネットワーク**: CT は自分の IP を持つ（ポートの公開・転送は無い）。前段（リバースプロキシ・Cloudflare Tunnel など）から
    `http://<CT の IP>:8795` に届くようにし、届く範囲はファイアウォールで絞る。
 6. **起動する**: §5 の `/health/ready` が 200 になることを確かめる。
 
-- Proxmox の application container（OCI イメージから作る CT）は **technology preview**。
+- Proxmox の application container（OCI イメージから作る CT）は **technology preview**（公開の資料から。実機では未確認）。
 - CT の時刻は UTC のままでよい（`TZ` は設定しない。日付の計算はコードが JST で行う）。**同じ `/data` を 2 つの CT に付けて同時に起動しない**（§10）。
 
 ## 4. 環境変数
@@ -116,8 +118,9 @@ curl -s http://127.0.0.1:18795/health/ready     # {"status":"ok"}
 
 ### 接続先の URL
 
-ふつうは設定しない（既定が本物の接続先）。`https://` だけ受け付ける（`http://` は `127.0.0.1`・`localhost`・`[::1]` のときだけ）。末尾の `/` は取り除く。
-不正な値なら起動しない。
+ふつうは設定しない（既定が本物の接続先）。**ここに API キー・OAuth のクライアントシークレットとトークンが送られる。信頼できる送り先だけを設定する。**
+`https://` だけ受け付ける（`http://` は `127.0.0.1`・`localhost`・`[::1]` のときだけ）。末尾の `/` は取り除く。
+前後の空白・ユーザー名とパスワード・クエリ・フラグメントがあるもの、その他の不正な値なら起動しない。
 
 | 変数 | config.toml | 既定 |
 |---|---|---|
@@ -138,10 +141,10 @@ Google の認可とトークンはホストが違うので、base にまとめ�
 | `KEIHI_CONFIG_DIR` | `/config` | `config.toml`・`secrets.env` を探す場所（無くてよい） |
 | `KEIHI_BIND_HOST` | `0.0.0.0` | 待ち受けるアドレス（`127.0.0.1` か `0.0.0.0`） |
 | `KEIHI_WEB_PORT` | `8795` | 待ち受けるポート |
-| `KEIHI_RUN_UID`・`KEIHI_RUN_GID` | `1000`・`1000` | root で起動したときに切り替える uid / gid（§2。`/data` の所有者もこれにそろう）。0 は不可 |
+| `KEIHI_RUN_UID`・`KEIHI_RUN_GID` | `1000`・`1000` | root で起動したときに切り替える uid / gid（§2。`/data` の所有者もこれにそろう）。0 は不可。CT の uid の対応範囲（unprivileged の既定は 0〜65535）の中で指定する |
 | `KEIHI_WORKER_MODE` | `spawn` | worker を子プロセスで動かす |
 | `KEIHI_MIGRATE_ON_START` | `1` | 起動時に未適用のマイグレーションを適用する（§6） |
-| `DATABASE_URL` | （未設定） | DB の場所を変えるときだけ。`sqlite:///data/keihi.db` の形（SQLite だけ。クエリは付けられない）。それ以外の値なら起動しない |
+| `DATABASE_URL` | （未設定） | DB の場所を変えるときだけ。`sqlite:///data/keihi.db` の形（SQLite だけ。クエリは付けられない）。それ以外の値なら起動しない。`/data` の外に置くと、その場所の所有者は起動スクリプトがそろえない |
 | `LOG_FORMAT` | `json` | `json` / `text` |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `APP_ENV` | `production` | ログの `env` |
@@ -181,7 +184,7 @@ pct exec <CTID> -- curl -fsS http://127.0.0.1:<ポート>/health/ready          
 | `snapshots/` | DB のスナップショット（従来の構成で `keihi-backup.timer` を入れていれば毎日作る。**コンテナでは今は作られない**。§13 の 2） | バックアップの元を失う |
 | `drill/` | リストア訓練の作業場所 | 困らない |
 
-- 所有者は `KEIHI_RUN_UID`（起動のたびに、ディレクトリの所有者が違えばそろえる）、`/data` のモードは 0700。
+- 所有者は `KEIHI_RUN_UID`（起動のたびに、所有者が違うものを中まで見てそろえる）、`/data` のモードは 0700。
 - コンテナの中の他の場所（`/tmp` など）には、残す必要のあるものを書かない。
 
 ### DB は SQLite のまま
@@ -220,6 +223,7 @@ pct exec <CTID> -- curl -fsS http://127.0.0.1:<ポート>/health/ready          
   これと `objects/`・トークンのファイルを合わせて持ち出す。**動作中の `keihi.db` を `cp` しない**（WAL の中身が欠ける）。
 - **インポート**: CT を止めた状態で、`keihi.db`（`-wal`・`-shm` は置かない）・`objects/`・トークン（0600）を mount point に置く。
   所有者は起動時にそろう。起動すると、足りないマイグレーションが当たる。
+  ファイルは CT の中から置く（または、ホスト側では CT の root に対応する uid で置く）。CT から nobody に見えるファイルがあると起動しない。
 - **バックアップ**: **コンテナには、自動のバックアップがまだ無い**（§13 の 2）。Proxmox のバックアップ（vzdump）で mount point を取る場合も、
   動作中の `keihi.db` をそのまま写すより、上のエクスポートで作ったファイルと `objects/`・トークンを対象にする方が確実。
 - **復旧**: インポートと同じ手順。確認は `/health/ready` が 200、画面の件数が合うこと。
@@ -231,7 +235,7 @@ pct exec <CTID> -- curl -fsS http://127.0.0.1:<ポート>/health/ready          
   `method`・`path`（クエリなし）・`status`・`duration_ms`・`request_id`）。`/health*` はアクセスログに出さない。
 - マスキング: 名前が `secret`・`token`・`password`・`authorization`・`api_key`・`cookie`・`assertion` に当たる項目の値、
   読み込んだシークレットの値そのもの、`Bearer …` は `***` に置き換えてから出す。worker のログも同じ形式で同じ出力に出る。
-- **Proxmox はコンテナのログを集めない。** 見る方法は `pct console <CTID>`（init の出力が見えるかは**未確認**）。
+- **Proxmox はコンテナのログを集めない**（公開の資料から。実機では未確認）。 見る方法は `pct console <CTID>`（init の出力が見えるかは**未確認**）。
   保存・検索するなら、基盤側で集める仕組み（ログの収集エージェントなど）を用意する。アプリは送り先を持たない。
 - 未処理の例外は `error` で 1 行出してから終了コード 1 で落ちる。CT を自動で起動し直すかは Proxmox 側の設定による（**未確認**）。
 
@@ -286,7 +290,7 @@ DOCKER=podman tools/docker/smoke.sh    # podman
 起動と `/health*`、非 root（PID 1 の uid）、API と PWA、`Host` の検査、JSON のログ、SIGTERM での終了コード 0、
 作り直してもデータが残る、認証の設定が無ければ起動しない、Access の方式で JWT 無しは 401、
 **root で起動して root 所有の空の `/data`（Proxmox の再現）**、`KEIHI_RUN_UID` の変更で所有者がそろう、`--user` での起動と書けない `/data`、
-`KEIHI_RUN_UID=0` の拒否、`KEIHI_WEB_PORT`、https でない接続先の URL の拒否。
+`KEIHI_RUN_UID=0` の拒否、`KEIHI_WEB_PORT`、https でない接続先の URL の拒否、`/data` の中の root 所有のものもそろう、`KEIHI_DATA_DIR=/` の拒否。
 
 GitHub Actions（`.github/workflows/container.yml`）が、PR と `main` への push で同じスクリプトを実行する。
 
@@ -296,7 +300,7 @@ GitHub Actions（`.github/workflows/container.yml`）が、PR と `main` への 
 
 ## 10. イメージの更新
 
-Proxmox には、動いている CT のイメージを入れ替える機能が無い。新しい CT を作って、同じ `/data` を付け直す。
+Proxmox には、動いている CT のイメージを入れ替える機能が無い（公開の資料から。実機では未確認）。新しい CT を作って、同じ `/data` を付け直す。
 
 1. 新しいタグ（SHA）を「Pull from OCI registry」で取る。
 2. スキーマが変わる更新なら、エクスポートを取る（§6）。
