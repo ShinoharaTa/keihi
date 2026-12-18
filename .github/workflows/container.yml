@@ -12,12 +12,19 @@ on:
 permissions:
   contents: read
 
+# 同じ ref の実行は 1 つずつ流す（実行中のものは止めない）。main への push が続いても publish が並ばず、
+# latest は後の commit で上書きされる。待っている実行は最新の 1 つだけが残る（GitHub の concurrency の仕様）。
+# PR は ref が違うので互いに待たない。
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: ビルドと動作確認
         run: tools/docker/smoke.sh
 
@@ -29,20 +36,17 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # 同時の publish は待たせて順に流す（後から始まったものが latest を上書きする）
-    concurrency:
-      group: publish-${{ github.ref }}
-      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      # packages: write を持つジョブなので、action は commit の SHA に固定する
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # owner は小文字で書く（GHCR のイメージ名は小文字だけ）。provenance を付けない（単一の linux/amd64 のマニフェストにする）
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/amd64

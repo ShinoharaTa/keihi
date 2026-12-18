@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # コンテナの動作確認（DEPLOYMENT.md §9）。イメージをビルドし、使い捨てのボリュームで起動して確かめる。
 #   - ポートをホストに公開しない（確認はコンテナの中の curl）。外部の API は呼ばない（provider.kind = fake・シークレット無し）。
-#   - Proxmox の CT（root で起動し、/data は root 所有の空の mount point）の再現も確かめる（9〜14）。
+#   - Proxmox の CT（root で起動し、/data は root 所有の空の mount point）の再現も確かめる（9〜16）。
 #   - 使い方: tools/docker/smoke.sh            （docker。podman なら DOCKER=podman tools/docker/smoke.sh）
 #            SKIP_BUILD=1 IMAGE=keihi:dev tools/docker/smoke.sh   （ビルド済みのイメージで）
 set -euo pipefail
@@ -13,14 +13,15 @@ NAME="$BASE_NAME"
 VOLUME="keihi-smoke-data-$$"
 VOL_ROOT="keihi-smoke-root-$$"
 VOL_USER="keihi-smoke-user-$$"
+VOL_FIX="keihi-smoke-fix-$$"
 USER_HDR='Tailscale-User-Login: you@example.com'
 BASE='http://127.0.0.1:8795'
 
 pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1" >&2; "$DOCKER" logs "$NAME" 2>&1 | tail -n 40 >&2 || true; exit 1; }
 cleanup() {
-  for n in "" -neg -access -none -root -uid -user -user-ng -uid0 -port -url; do "$DOCKER" rm -f "$BASE_NAME$n" >/dev/null 2>&1 || true; done
-  "$DOCKER" volume rm -f "$VOLUME" "$VOL_ROOT" "$VOL_USER" >/dev/null 2>&1 || true
+  for n in "" -neg -access -none -root -uid -user -user-ng -uid0 -port -url -fix -dd; do "$DOCKER" rm -f "$BASE_NAME$n" >/dev/null 2>&1 || true; done
+  "$DOCKER" volume rm -f "$VOLUME" "$VOL_ROOT" "$VOL_USER" "$VOL_FIX" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -221,5 +222,26 @@ run_app "$NAME" -e KEIHI_WEB_AUTH=none -e KEIHI_GEMINI_BASE_URL=http://example.c
 [ "$(wait_exit "$NAME")" != "0" ] || fail "KEIHI_GEMINI_BASE_URL=http://example.com で、終了コードが 0"
 "$DOCKER" logs "$NAME" 2>&1 | grep -q 'KEIHI_GEMINI_BASE_URL は https://' || fail "接続先の URL のエラーが出ない"
 pass "接続先の URL が http://example.com なら起動しない"
+
+# 15. 1000 所有の /data の中に root が後から置いたもの（0600 のトークンの代わりのファイルとディレクトリ）も、起動時に 1000 にそろう
+"$DOCKER" volume create "$VOL_FIX" >/dev/null
+MOUNT="type=volume,src=$VOL_FIX,dst=/data"
+"$DOCKER" run --rm --entrypoint sh --mount "$MOUNT" "$IMAGE" \
+  -c '[ "$(stat -c %u /data)" = 1000 ] && mkdir /data/root-dir && touch /data/root-token.json && chmod 600 /data/root-token.json' ||
+  fail "root 所有のファイルを置いた /data を用意できない"
+NAME="$BASE_NAME-fix"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none
+wait_ready
+[ "$("$DOCKER" exec "$NAME" stat -c '%u:%g:%a' /data/root-token.json)" = "1000:1000:600" ] || fail "root が置いたファイルの所有者が 1000 にならない"
+[ "$("$DOCKER" exec "$NAME" stat -c '%u:%g' /data/root-dir)" = "1000:1000" ] || fail "root が置いたディレクトリの所有者が 1000 にならない"
+pass "/data の中の root 所有のファイル・ディレクトリも 1000 にそろう"
+"$DOCKER" rm -f "$NAME" >/dev/null
+
+# 16. KEIHI_DATA_DIR=/ は起動を拒否する
+NAME="$BASE_NAME-dd"
+run_app "$NAME" -e KEIHI_WEB_AUTH=none -e KEIHI_DATA_DIR=/
+[ "$(wait_exit "$NAME")" = "1" ] || fail "KEIHI_DATA_DIR=/ で、終了コードが 1 でない"
+"$DOCKER" logs "$NAME" 2>&1 | grep -q 'KEIHI_DATA_DIR に / は指定できない' || fail "KEIHI_DATA_DIR=/ のエラーが出ない"
+pass "KEIHI_DATA_DIR=/ は起動しない（終了コード 1）"
 
 echo "smoke: すべて通った"
