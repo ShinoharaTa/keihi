@@ -411,11 +411,13 @@ function optPort(t: Table, sec: string, key: string): number | null {
 }
 
 // 接続先の URL。https:// だけ（http:// は 127.0.0.1・localhost・[::1] のときだけ）。末尾の / は取り除く。
+// 前後の空白・userinfo・クエリ・フラグメントは拒否する（パスの後ろに文字列を足して使うため）。
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
 function optBaseUrl(t: Table, sec: string, key: string): string | null {
   const v = optString(t, sec, key);
   if (v === null) return null;
   const msg = `${where(t, sec, key)} は https:// で始まる URL で指定する（http:// は 127.0.0.1・localhost・[::1] だけ）`;
+  if (v !== v.trim()) throw new ConfigError(`${where(t, sec, key)} の前後に空白がある`);
   let u: URL;
   try {
     u = new URL(v);
@@ -424,6 +426,9 @@ function optBaseUrl(t: Table, sec: string, key: string): string | null {
   }
   const ok = (u.protocol === 'https:' && /^https:\/\//i.test(v)) || (u.protocol === 'http:' && /^http:\/\//i.test(v) && LOOPBACK_HOSTS.includes(u.hostname));
   if (!ok || !u.hostname) throw new ConfigError(msg);
+  if (u.username || u.password || u.search || u.hash || /[?#]/.test(v)) {
+    throw new ConfigError(`${where(t, sec, key)} にユーザー名・パスワード・クエリ・フラグメントは付けられない`);
+  }
   return v.replace(/\/+$/, '');
 }
 

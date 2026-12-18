@@ -434,6 +434,11 @@ describe('環境変数（コンテナ用）', () => {
       assert.match(msgOf(() => load('', { [name]: v })), new RegExp(`環境変数 ${name} は https:// で始まる URL`), `${name}=${v}`);
     }
     assert.match(msgOf(() => load('[freee]\napi_base_url = "http://example.com"\n', {})), /config.toml の freee.api_base_url は https:\/\/ で始まる URL/);
+    // userinfo・クエリ・フラグメント・前後の空白は拒否
+    assert.match(msgOf(() => load('', { KEIHI_FREEE_API_BASE_URL: 'https://user:pass@example.com' })), /KEIHI_FREEE_API_BASE_URL にユーザー名・パスワード・クエリ・フラグメントは付けられない/);
+    assert.match(msgOf(() => load('', { KEIHI_GEMINI_BASE_URL: 'https://example.com/v1beta?key=x' })), /KEIHI_GEMINI_BASE_URL にユーザー名・パスワード・クエリ・フラグメントは付けられない/);
+    assert.match(msgOf(() => load('', { KEIHI_MAIL_GMAIL_API_BASE_URL: 'https://example.com/gmail#x' })), /KEIHI_MAIL_GMAIL_API_BASE_URL にユーザー名・パスワード・クエリ・フラグメントは付けられない/);
+    assert.match(msgOf(() => load('', { KEIHI_MAIL_GOOGLE_TOKEN_URL: ' https://example.com/token' })), /KEIHI_MAIL_GOOGLE_TOKEN_URL の前後に空白がある/);
   });
   test('KEIHI_CONFIG_DIR・KEIHI_DATA_DIR の優先順位（引数 > 環境変数 > config.toml > 既定）', () => {
     const d = dir2('[paths]\ndata_dir = "/from/toml"\n[web]\nport = 18802\n');
