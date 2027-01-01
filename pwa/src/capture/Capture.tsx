@@ -2,11 +2,11 @@
 // 選んだファイルと入力値は親が持つ（draft.ts。タブを移っても消えない）。
 import { useState } from 'preact/hooks';
 import type { QueueItem } from '../queue/queue.ts';
-import { afterSaved, emptyDraft, isDirty, type Draft } from './draft.ts';
+import { afterSaved, emptyDraft, isDirty, withFile, type Draft, type DraftChange } from './draft.ts';
 import { FieldsEditor } from './FieldsEditor.tsx';
 import { canSend, isHeic, type Fields } from './form.ts';
 
-type Props = { today: string; draft: Draft; onDraft: (f: (d: Draft) => Draft) => void; onQueue: (item: QueueItem) => Promise<void> };
+type Props = { today: string; draft: Draft; onDraft: (f: DraftChange) => void; onQueue: (item: QueueItem) => Promise<void> };
 
 const HEIC_MSG = 'HEIC は未対応のため送れません。カメラの設定で JPEG（互換性優先）にして撮り直してください。';
 
@@ -22,19 +22,14 @@ export function Capture({ today, draft, onDraft, onQueue }: Props) {
     const f = input.files?.[0] ?? null;
     input.value = '';
     if (f === null) return;
-    if (isHeic(f.name, f.type)) {
-      onDraft((d) => ({ ...d, file: null }));
-      setMsg(HEIC_MSG);
-      return;
-    }
-    setMsg('');
-    onDraft((d) => ({ ...d, file: f }));
+    setMsg(!isHeic(f.name, f.type) ? '' : draft.file === null ? HEIC_MSG : `${HEIC_MSG}先に選んだファイルはそのまま残しています。`);
+    onDraft((d) => withFile(d, f));
   };
 
   const clear = () => {
     if (draft.file !== null && !confirm('選んだファイルと入力を消します。よろしいですか？')) return;
     setMsg('');
-    onDraft(() => emptyDraft(today));
+    onDraft((_d, now) => emptyDraft(now));
   };
 
   const submit = async () => {
@@ -53,7 +48,7 @@ export function Capture({ today, draft, onDraft, onQueue }: Props) {
         attempts: 0,
         lastError: null,
       });
-      onDraft((d) => afterSaved(d, file, today));
+      onDraft((d, now) => afterSaved(d, file, now));
       setMsg('送信待ちに追加しました。');
     } catch {
       onDraft((d) => ({ ...d, saving: false }));
@@ -108,7 +103,7 @@ export function CaptureView({
           {msg}
         </p>
       )}
-      <FieldsEditor fields={fields} today={today} onChange={onFields} />
+      <FieldsEditor fields={fields} today={today} disabled={saving} onChange={onFields} />
       <div class="bottom">
         <button type="button" class="btn btn-primary" disabled={saving || file === null || !canSend(fields, today)} onClick={onSubmit}>
           送信

@@ -16,7 +16,7 @@ export function DocLines({ d, children }: { d: DocSummary; children?: ComponentC
         <span class={d.amount ? 'doc-amount' : 'doc-amount doc-none'}>{d.amount ? formatAmount(d.amount) : '金額は未入力'}</span>
       </div>
       <div class="doc-meta">
-        <span class="sub">{docDate(d)}</span>
+        <span class="sub nowrap">{docDate(d)}</span>
         {children}
       </div>
     </>

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { h } from 'preact';
 import type { ViteDevServer } from 'vite';
-import { afterSaved, emptyDraft, isDirty, onDay } from '../../pwa/src/capture/draft.ts';
+import { afterSaved, applyChange, emptyDraft, isDirty, onDay, withFile } from '../../pwa/src/capture/draft.ts';
 import { statusLabel } from '../../pwa/src/list/status.ts';
 import { renderHtml, startSsr } from './pwa-ssr-helpers.ts';
 
@@ -42,7 +42,28 @@ test('状態の表示は日本語だけ（知らない値でも内部の英語�
   const all = ['received', 'needs_review', 'needs_attention', 'approved', 'sent', 'verified', 'personal', 'duplicate', 'rejected'];
   assert.equal(new Set(all.map(statusLabel)).size, all.length);
   for (const s of all) assert.notEqual(statusLabel(s), '状態不明', s);
-  assert.equal(statusLabel('brand_new_state'), '状態不明');
+  for (const s of ['brand_new_state', 'constructor', 'toString', '__proto__', '']) assert.equal(statusLabel(s), '状態不明', s);
+});
+
+describe('下書きの更新', () => {
+  const NEXT = '2026-10-17';
+  test('開いたまま日をまたいで最初のファイルを選ぶと、受領日は選んだ日になる', () => {
+    const d = applyChange(emptyDraft(TODAY), (x) => withFile(x, pdf), NEXT);
+    assert.equal(d.file, pdf);
+    assert.equal(d.fields.receivedOn, NEXT);
+    assert.equal(applyChange(d, (x) => ({ ...x }), '2026-10-18').fields.receivedOn, NEXT, '選んだ後は動かさない');
+  });
+  test('日をまたいだ後の「クリア」と保存成功も、その時の今日で始め直す', () => {
+    const d = { ...emptyDraft(TODAY), file: pdf };
+    assert.deepEqual(applyChange(d, (_d, now) => emptyDraft(now), NEXT), emptyDraft(NEXT));
+    assert.deepEqual(applyChange(d, (x, now) => afterSaved(x, pdf, now), NEXT), emptyDraft(NEXT));
+  });
+  test('HEIC を選んでも、先に選んだファイルと入力値は消えない', () => {
+    const d = emptyDraft(TODAY);
+    const draft = { ...d, file: pdf, fields: { ...d.fields, kind: 'e_transaction' as const } };
+    assert.equal(withFile(draft, new File(['x'], 'IMG_0001.HEIC')), draft);
+    assert.equal(withFile(d, new File(['x'], 'a', { type: 'image/heic' })).file, null);
+  });
 });
 
 describe('描画', () => {
@@ -69,7 +90,11 @@ describe('描画', () => {
     assert.match(out, /class="seg-on" aria-pressed="true">A4/);
     assert.equal((out.match(/type="checkbox" checked/g) ?? []).length, 2);
     assert.match(out, /class="btn btn-primary">送信/);
-    assert.match(await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft: { ...draft, saving: true } }), /class="btn btn-primary" disabled>送信/);
+    const saving = await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft: { ...draft, saving: true } });
+    const controls = saving.match(/<(?:button|input)[^>]*>/g) ?? [];
+    assert.ok(controls.length >= 13);
+    for (const c of controls) assert.match(c, / disabled/, `保存中は変えられない: ${c}`);
+    assert.doesNotMatch(out, / disabled/);
     assert.doesNotMatch(await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft: d }), /クリア/);
   });
 
@@ -82,6 +107,15 @@ describe('描画', () => {
     assert.match(out, /取引先は未入力[\s\S]*金額は未入力[\s\S]*受領日 2026-10-15/);
     assert.doesNotMatch(out, />(needs_review|received)</);
     assert.match(await render('/src/list/SentList.tsx', 'SentDocs', { docs: [] }), /まだありません。「撮影」タブから取り込んでください。/);
+  });
+
+  test('確認待ち・要対応: 読み終えるまでと失敗では「ありません」と言わない', async () => {
+    for (const [name, none] of [['AttentionRows', '要対応はありません。'], ['ReviewRows', '確認待ちはありません。']] as const) {
+      const rows = (list: unknown) => render('/src/review/ReviewList.tsx', name, { list, busy: false, onResolve: noop, onOpen: noop });
+      assert.equal(await rows('loading'), '<p class="empty">読み込み中…</p>');
+      assert.equal(await rows('error'), '');
+      assert.equal(await rows([]), `<p class="empty">${none}</p>`);
+    }
   });
 
   test('送信待ちの空表示は .screen の中（PC 幅で左端に寄らない）', async () => {

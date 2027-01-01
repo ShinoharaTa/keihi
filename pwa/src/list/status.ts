@@ -12,4 +12,4 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 // 知らない値（新しいサーバー）でも内部の英語は出さない。
-export const statusLabel = (s: string): string => STATUS_LABELS[s] ?? '状態不明';
+export const statusLabel = (s: string): string => (Object.hasOwn(STATUS_LABELS, s) ? STATUS_LABELS[s]! : '状態不明');

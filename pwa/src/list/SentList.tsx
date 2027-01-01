@@ -70,7 +70,7 @@ export function SentDocs({ docs }: { docs: Doc[] }) {
               <span class={d.status === 'needs_attention' ? 'badge badge-rejected' : 'badge'}>{statusLabel(d.status)}</span>
             </DocLines>
             <p class="sub sub-small">
-              {kindText(d.kind)}・期限 {d.deadline_on}
+              {kindText(d.kind)}・<span class="nowrap">期限 {d.deadline_on}</span>
               {d.paper_required ? '・紙の原本を保管' : ''}
             </p>
           </li>

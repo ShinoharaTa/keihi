@@ -218,6 +218,10 @@ button:disabled {
 .sub-small {
   font-size: 15px;
 }
+/* 日付は途中で折り返さない（.sub は break-all） */
+.nowrap {
+  white-space: nowrap;
+}
 .pick {
   display: flex;
   flex-direction: column;
