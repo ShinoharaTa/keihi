@@ -251,7 +251,7 @@ const KNOWN: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(KEY_TYPES).map(([sec, keys]) => [sec, Object.keys(keys)])),
 };
 // 設定キーの上書き以外で知っている KEIHI_ の名前。KEIHI_RUN_UID・KEIHI_RUN_GID はコンテナの起動スクリプト（deploy/container/entrypoint.sh）が使う。
-const OTHER_ENV = ['KEIHI_CONFIG_DIR', 'KEIHI_DATA_DIR', 'KEIHI_BIND_HOST', 'KEIHI_INSECURE_HEADER_AUTH', 'KEIHI_MIGRATE_ON_START', 'KEIHI_RUN_UID', 'KEIHI_RUN_GID'];
+const OTHER_ENV = ['KEIHI_CONFIG_DIR', 'KEIHI_DATA_DIR', 'KEIHI_BIND_HOST', 'KEIHI_INSECURE_HEADER_AUTH', 'KEIHI_MIGRATE_ON_START', 'KEIHI_BACKUP_SCHEDULE', 'KEIHI_RUN_UID', 'KEIHI_RUN_GID'];
 const SECRET_ENV = ['GEMINI_API_KEY', 'FREEE_CLIENT_ID', 'FREEE_CLIENT_SECRET', 'GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET'] as const;
 const ACCESS_TEAM_DOMAIN_RE = /^[a-z0-9-]+\.cloudflareaccess\.com$/;
 const MAIL_ACCOUNT_KEYS = ['id', 'label', 'query', 'since'];

@@ -392,7 +392,7 @@ describe('環境変数（コンテナ用）', () => {
     assert.match(msgOf(() => load('', { KEIHI_WEB_ALLOWED_USER: 'you@example.com' })), /環境変数 KEIHI_WEB_ALLOWED_USER は知らない名前/);
     assert.match(msgOf(() => load('', { KEIHI_PATHS_DATA_DIR: '/x' })), /KEIHI_PATHS_DATA_DIR は知らない名前/);
     // 知っている名前と、KEIHI_ で始まらない名前は通す
-    load('', { KEIHI_INSECURE_HEADER_AUTH: '1', KEIHI_MIGRATE_ON_START: '1', KEIHI_BIND_HOST: '127.0.0.1', PATH: '/usr/bin', LOG_FORMAT: 'json' });
+    load('', { KEIHI_INSECURE_HEADER_AUTH: '1', KEIHI_MIGRATE_ON_START: '1', KEIHI_BACKUP_SCHEDULE: '03:30', KEIHI_BIND_HOST: '127.0.0.1', PATH: '/usr/bin', LOG_FORMAT: 'json' });
     // コンテナの起動スクリプト（deploy/container/entrypoint.sh）が使う名前も通す
     load('', { KEIHI_RUN_UID: '1000', KEIHI_RUN_GID: '1000' });
   });
