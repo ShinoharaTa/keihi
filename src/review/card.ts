@@ -104,12 +104,12 @@ type ReviewRow = {
 export type CardOptions = { now: Date; calendar?: CalendarOptions; accountMap?: AccountMap };
 
 const isTax = (v: unknown): v is TaxCategory => typeof v === 'string' && (TAX_CATEGORIES as readonly string[]).includes(v);
-const isDate = (s: unknown): s is string => {
+export const isDate = (s: unknown): s is string => {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 };
-const cleanText = (s: string | null, max: number): string | null => {
+export const cleanText = (s: string | null, max: number): string | null => {
   if (s === null) return null;
   const t = sanitizeText(s, max).text;
   return t === '' ? null : t;

@@ -6,14 +6,15 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import { getJson, postJson } from '../api.ts';
 import type { DecisionAction } from './catalog.ts';
 import { ACTION_LABELS, ATTENTION_URL, reasonText, remoteMessages, resolveMessage, resolveUrl, type AttentionAction, type AttentionItem } from './attention.ts';
+import { DocLines, type DocSummary } from '../list/DocLines.tsx';
 import { ReviewCard } from './ReviewCard.tsx';
-import { daysLeftText, ENDPOINTS, errorText, isUrgent, requestBody, type CardResponse, type Values } from './model.ts';
+import { daysLeftText, ENDPOINTS, errorText, isUrgent, readFailText, requestBody, type CardResponse, type Values } from './model.ts';
 
-export type ListItem = { id: string; received_on: string; status: string; deadline_on: string; days_left: number; needs_attention_reason: string | null };
+export type ListItem = DocSummary & { id: string; status: string; deadline_on: string; days_left: number; needs_attention_reason: string | null };
 
 export function ReviewList({ onChanged }: { onChanged: () => void }) {
   const [items, setItems] = useState<ListItem[] | null>(null);
-  const [attention, setAttention] = useState<AttentionItem[]>([]);
+  const [attention, setAttention] = useState<AttentionItem[] | null>([]);
   const [view, setView] = useState<'review' | 'attention'>('review');
   const [card, setCard] = useState<CardResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,17 +25,18 @@ export function ReviewList({ onChanged }: { onChanged: () => void }) {
       getJson<{ items: ListItem[] }>('/api/documents?status=review'),
       getJson<{ items: AttentionItem[] }>(ATTENTION_URL),
     ]);
-    if (!r.ok) setMsg(`サーバーから読めませんでした（${r.status === 0 ? '通信できない' : `HTTP ${r.status}`}）`);
+    const bad = !r.ok ? r : !a.ok ? a : null;
+    if (bad) setMsg(readFailText('一覧', bad.status));
     const list = r.ok ? r.data.items : [];
     setItems(r.ok ? list : null);
-    setAttention(a.ok ? a.data.items : []);
+    setAttention(a.ok ? a.data.items : null); // 読めなければ 0 件と言わない
     return list;
   }, []);
 
   const open = useCallback(async (id: string) => {
     const r = await getJson<CardResponse>(`/api/documents/${encodeURIComponent(id)}/card`);
     if (r.ok) setCard(r.data);
-    else setMsg(`カードを読めませんでした（HTTP ${r.status}）`);
+    else setMsg(readFailText('カード', r.status));
   }, []);
 
   useEffect(() => {
@@ -84,15 +86,15 @@ export function ReviewList({ onChanged }: { onChanged: () => void }) {
     <section class="screen">
       {msg && <p class="msg">{msg}</p>}
       <div class="seg" role="group" aria-label="一覧">
-        <button type="button" class={view === 'review' ? 'seg-on' : ''} onClick={() => setView('review')}>
+        <button type="button" class={view === 'review' ? 'seg-on' : ''} aria-pressed={view === 'review'} onClick={() => setView('review')}>
           確認待ち{items && items.length ? `（${items.length}）` : ''}
         </button>
-        <button type="button" class={view === 'attention' ? 'seg-on' : ''} onClick={() => setView('attention')}>
-          要対応{attention.length ? `（${attention.length}）` : ''}
+        <button type="button" class={view === 'attention' ? 'seg-on' : ''} aria-pressed={view === 'attention'} onClick={() => setView('attention')}>
+          要対応{attention?.length ? `（${attention.length}）` : ''}
         </button>
       </div>
-      {view === 'attention' && attention.length === 0 && <p class="empty">要対応はありません。</p>}
-      {view === 'attention' && attention.length > 0 && (
+      {view === 'attention' && attention?.length === 0 && <p class="empty">要対応はありません。</p>}
+      {view === 'attention' && attention && attention.length > 0 && (
         <ul class="list">
           {attention.map((d) => (
             <li class="item item-warn" key={d.document_id}>
@@ -123,10 +125,9 @@ export function ReviewList({ onChanged }: { onChanged: () => void }) {
           {items.map((d) => (
             <li key={d.id}>
               <button type="button" class="item item-btn" onClick={() => void open(d.id)}>
-                <div class="item-head">
-                  <span class="item-name">受領 {d.received_on}</span>
+                <DocLines d={d}>
                   <span class={isUrgent(d.days_left) ? 'badge badge-rejected' : 'badge'}>{daysLeftText(d.days_left)}</span>
-                </div>
+                </DocLines>
               </button>
             </li>
           ))}

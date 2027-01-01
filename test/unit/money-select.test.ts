@@ -224,7 +224,7 @@ describe('選択の純関数（selection.ts）', () => {
     assert.equal(calls, 2, '同じ cursor が 2 回目に返った所で止める');
   });
 
-  test('一括の本文・結果の文（作ったルールだけ「消す」）・取り消しの結果と 409 の文', () => {
+  test('一括の本文・結果の文（作ったルールだけ「削除」）・取り消しの結果と 409 の文', () => {
     assert.deepEqual(bulkBody(new Set(['A', 'B']), { tag: 'business' }), { ids: ['A', 'B'], tag: 'business' });
     assert.deepEqual(bulkBody(['A'], { category: null }), { ids: ['A'], category: null });
     const rule = (id: string, action: 'created' | 'hit' | 'superseded') => ({ rule: { id }, action });
@@ -341,21 +341,21 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     assert.deepEqual(buttonTexts(pop), CATS);
     assert.match(sheet, /class="m-scrim"[\s\S]*class="m-sheet" role="dialog" aria-modal="true"[\s\S]*カテゴリを変える（12 件）/);
     assert.match(pop, /class="m-pop" role="dialog" aria-label="カテゴリを変える（12 件）"/);
-    assert.doesNotMatch(pop + sheet, /新しく作る/);
+    assert.doesNotMatch(pop + sheet, /カテゴリを追加/);
     t.assert.snapshot(lines([phone, pc, sheet, pop].join('\n')));
   });
 
-  test('カテゴリの一覧の「新しく作る…」と名前・色の入力（wide=false / true）。同じ項目・同じボタン。アーカイブ済みは出さない', async (t) => {
+  test('カテゴリの一覧の「カテゴリを追加…」と名前・色の入力（wide=false / true）。同じ項目・同じボタン。アーカイブ済みは出さない', async (t) => {
     const m = await load('/src/money/BulkBar.tsx');
     const withArchived: Categories = { ...cats, items: [...cats.items, { id: 'c_OLD', label: '昔の', color: 4, archived: true }] };
     const base = { count: 12, cats: withArchived, onPick: noop, onCreate: noop, onCreateSubmit: noop, onClose: noop };
     const list = (wide: boolean) => html(m.CategoryPicker!, { ...base, wide });
-    const LIST = ['食費', '日用品', '通信', '未分類', '新しく作る…'];
+    const LIST = ['食費', '日用品', '通信', '未分類', 'カテゴリを追加…'];
     for (const out of [list(false), list(true)]) {
       assert.deepEqual(buttonTexts(out).filter((x) => x !== ''), LIST);
       assert.doesNotMatch(out, /昔の/);
       assert.match(out, /<button type="button"><span class="m-dot k-0" aria-hidden="true"><\/span>食費<\/button>/);
-      assert.match(out, /<button type="button" class="m-catnew">新しく作る…<\/button>/);
+      assert.match(out, /<button type="button" class="m-catnew">カテゴリを追加…<\/button>/);
     }
     const draft = { label: 'ペット', color: 5, error: '同じ名前のカテゴリがあります。' };
     const form = (wide: boolean) => html(m.CategoryPicker!, { ...base, wide, create: draft });
@@ -376,7 +376,7 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     t.assert.snapshot(lines([list(false), list(true), sheet, pop].join('\n')));
   });
 
-  test('結果の帯: 「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・消す」。同じ文と同じボタン', async (t) => {
+  test('結果の帯: 「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・削除」。同じ文と同じボタン', async (t) => {
     const m = await load('/src/money/BulkBar.tsx');
     const n = bulkNotice({ batch_id: 'B1', changed: 12, unchanged: 3, learned_rules: [{ rule: { id: 'R1' }, action: 'created' }], effective: [] });
     const band = (wide: boolean, notice = n) => html(m.BulkNoticeBand!, { wide, notice, busy: false, onUndo: noop, onDeleteRules: noop });
@@ -385,7 +385,7 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     for (const out of [phone, pc]) {
       assert.match(out, /12 件を変えました（3 件は変わらず）/);
       assert.match(out, /ルールを 1 件作りました/);
-      assert.deepEqual(buttonTexts(out), ['元に戻す', '消す']);
+      assert.deepEqual(buttonTexts(out), ['元に戻す', '削除']);
     }
     const rv = band(false, revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }));
     assert.deepEqual(buttonTexts(rv), [], '戻した後は「元に戻す」を出さない');

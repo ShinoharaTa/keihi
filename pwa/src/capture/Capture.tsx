@@ -1,10 +1,12 @@
 // 撮影・選択画面（docs/mvp-plan-v0.1.md T1-12）。送信は必ず送信待ちキューを通す（オフラインでも失わない）。
+// 選んだファイルと入力値は親が持つ（draft.ts。タブを移っても消えない）。
 import { useState } from 'preact/hooks';
 import type { QueueItem } from '../queue/queue.ts';
+import { afterSaved, emptyDraft, isDirty, type Draft } from './draft.ts';
 import { FieldsEditor } from './FieldsEditor.tsx';
-import { canSend, emptyFields, isHeic, type Fields } from './form.ts';
+import { canSend, isHeic, type Fields } from './form.ts';
 
-type Props = { today: string; onQueue: (item: QueueItem) => Promise<void> };
+type Props = { today: string; draft: Draft; onDraft: (f: (d: Draft) => Draft) => void; onQueue: (item: QueueItem) => Promise<void> };
 
 const HEIC_MSG = 'HEIC は未対応のため送れません。カメラの設定で JPEG（互換性優先）にして撮り直してください。';
 
@@ -12,11 +14,8 @@ function sizeText(n: number): string {
   return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.ceil(n / 1024)}KB`;
 }
 
-export function Capture({ today, onQueue }: Props) {
-  const [file, setFile] = useState<File | null>(null);
-  const [fields, setFields] = useState<Fields>(() => emptyFields(today, 'pwa'));
+export function Capture({ today, draft, onDraft, onQueue }: Props) {
   const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
 
   const pick = (e: Event) => {
     const input = e.currentTarget as HTMLInputElement;
@@ -24,17 +23,24 @@ export function Capture({ today, onQueue }: Props) {
     input.value = '';
     if (f === null) return;
     if (isHeic(f.name, f.type)) {
-      setFile(null);
+      onDraft((d) => ({ ...d, file: null }));
       setMsg(HEIC_MSG);
       return;
     }
     setMsg('');
-    setFile(f);
+    onDraft((d) => ({ ...d, file: f }));
+  };
+
+  const clear = () => {
+    if (draft.file !== null && !confirm('選んだファイルと入力を消します。よろしいですか？')) return;
+    setMsg('');
+    onDraft(() => emptyDraft(today));
   };
 
   const submit = async () => {
-    if (file === null || !canSend(fields, today)) return;
-    setBusy(true);
+    const { file, fields } = draft;
+    if (file === null || draft.saving || !canSend(fields, today)) return;
+    onDraft((d) => ({ ...d, saving: true }));
     try {
       await onQueue({
         id: crypto.randomUUID(),
@@ -47,41 +53,64 @@ export function Capture({ today, onQueue }: Props) {
         attempts: 0,
         lastError: null,
       });
-      setFile(null);
-      setFields(emptyFields(today, 'pwa'));
+      onDraft((d) => afterSaved(d, file, today));
       setMsg('送信待ちに追加しました。');
     } catch {
+      onDraft((d) => ({ ...d, saving: false }));
       setMsg('端末に保存できませんでした。もう一度試してください。');
-    } finally {
-      setBusy(false);
     }
   };
 
+  return <CaptureView today={today} draft={draft} msg={msg} onPick={pick} onFields={(fields) => onDraft((d) => ({ ...d, fields }))} onClear={clear} onSubmit={() => void submit()} />;
+}
+
+// 描画だけ（hooks を使わない。SSR のテスト用に分けている）。
+export function CaptureView({
+  today,
+  draft,
+  msg,
+  onPick,
+  onFields,
+  onClear,
+  onSubmit,
+}: {
+  today: string;
+  draft: Draft;
+  msg: string;
+  onPick: (e: Event) => void;
+  onFields: (f: Fields) => void;
+  onClear: () => void;
+  onSubmit: () => void;
+}) {
+  const { file, fields, saving } = draft;
   return (
     <section class="screen">
       <div class="pickers">
         <label class="btn btn-big">
           撮影する
-          <input class="hidden" type="file" accept="image/*" capture="environment" onChange={pick} />
+          <input class="hidden" type="file" accept="image/*" capture="environment" disabled={saving} onChange={onPick} />
         </label>
         <label class="btn">
           ファイルから選ぶ
-          <input class="hidden" type="file" accept="image/*,application/pdf" onChange={pick} />
+          <input class="hidden" type="file" accept="image/*,application/pdf" disabled={saving} onChange={onPick} />
         </label>
       </div>
-      {file && (
-        <p class="file">
-          {file.name || '（名前なし）'}・{sizeText(file.size)}
-        </p>
+      {isDirty(draft) && (
+        <div class="file-row">
+          <p class="file">{file ? `${file.name || '（名前なし）'}・${sizeText(file.size)}` : 'ファイルは未選択です'}</p>
+          <button type="button" class="btn" disabled={saving} onClick={onClear}>
+            クリア
+          </button>
+        </div>
       )}
       {msg && (
         <p class="msg" role="status">
           {msg}
         </p>
       )}
-      <FieldsEditor fields={fields} today={today} onChange={setFields} />
+      <FieldsEditor fields={fields} today={today} onChange={onFields} />
       <div class="bottom">
-        <button type="button" class="btn btn-primary" disabled={busy || file === null || !canSend(fields, today)} onClick={submit}>
+        <button type="button" class="btn btn-primary" disabled={saving || file === null || !canSend(fields, today)} onClick={onSubmit}>
           送信
         </button>
       </div>

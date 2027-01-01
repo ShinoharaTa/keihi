@@ -3,7 +3,8 @@
 //   ?status=review             → 確認待ち。期限の近い順（2 営業日以内が先頭）
 //   ?status=attention          → 要対応（needs_attention）。期限の近い順。理由は needs_attention_reason
 //   ?status=<documents.status> → その状態のものを新しい順
-//   → 200 {items: [{id, received_on, kind, status, deadline_on, paper_required, created_at, days_left, urgent, reviewed, needs_attention_reason}]}
+//   → 200 {items: [{id, received_on, kind, status, deadline_on, paper_required, created_at, days_left, urgent, reviewed, needs_attention_reason, vendor, amount, txn_date}]}
+//     vendor・amount・txn_date は最新の確定の版、無ければ最新の抽出（まだ無ければ null）
 //   → 400 status が不正
 // GET /api/documents/counts → 200 {review, attention, urgent, upcoming}（PWA のバッジ用。upcoming は期日の通知の期間に入った予定の件数、T305）
 // 一覧に要らない列（ファイル名・ハッシュ・保存先）は返さない。

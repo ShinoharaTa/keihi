@@ -5,6 +5,7 @@ import { h, render } from 'preact';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { getJson, sendIngest } from './api.ts';
 import { Capture } from './capture/Capture.tsx';
+import { emptyDraft, onDay, type Draft } from './capture/draft.ts';
 import { todayLocal } from './capture/form.ts';
 import { SentList } from './list/SentList.tsx';
 import { idbStore } from './queue/idb.ts';
@@ -88,6 +89,8 @@ function App() {
   const [reauthWarn, setReauthWarn] = useState<string | null>(null);
   const [mailWarns, setMailWarns] = useState<string[]>([]);
   const today = todayLocal(new Date());
+  // 撮影の下書き。タブを移っても消えないよう、ここで持つ。
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(today));
   const flusher = useMemo(() => createFlusher(idbStore, sendIngest), []);
 
   useEffect(() => {
@@ -177,7 +180,7 @@ function App() {
         </p>
       )}
       <main>
-        {tab === 'capture' && <Capture today={today} onQueue={save} />}
+        {tab === 'capture' && <Capture today={today} draft={onDay(draft, today)} onDraft={(f) => setDraft((d) => f(onDay(d, today)))} onQueue={save} />}
         {tab === 'review' && <ReviewList onChanged={() => void reloadCounts()} />}
         {tab === 'queue' && <QueueList items={items} today={today} onSave={save} onRemove={remove} onRetry={() => void flush()} />}
         {tab === 'sent' && <SentList reloadKey={sentKey} />}

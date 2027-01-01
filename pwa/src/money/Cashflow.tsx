@@ -167,7 +167,7 @@ export function CashflowView({
           ))}
         </div>
         <p class="m-sub m-px4">
-          下の 3 段は予定の大きな支出。大きい印ほど金額が大きい{biggest ? `（最大は ${biggest.month} の${biggest.name} ${yen(biggest.amount)}）` : ''}。グラフか下のボタンを押すとその行へ移ります。
+          下の 3 段は予定の大きな支出で、大きい印ほど金額が大きくなります{biggest ? `（最大は ${biggest.month} の${biggest.name} ${yen(biggest.amount)}）` : ''}。グラフか下のボタンを押すとその行へ移ります。
         </p>
       </section>
 

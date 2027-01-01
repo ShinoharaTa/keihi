@@ -135,10 +135,14 @@ button:disabled {
 .seg-wrap {
   grid-template-columns: repeat(3, 1fr);
 }
-.seg-on {
+/* 選択中。.seg button と .chip（後ろに書いてある）に負けないよう、両方の形で書く。色だけに頼らず、二重の枠と太字でも示す。 */
+.seg button.seg-on,
+.chip.seg-on {
   background: var(--accent);
   color: var(--accent-fg);
-  border-color: var(--accent);
+  border: 2px solid var(--accent);
+  box-shadow: inset 0 0 0 2px var(--bg);
+  font-weight: 700;
 }
 .date,
 .field {
@@ -204,6 +208,63 @@ button:disabled {
 .item-name {
   flex: 1;
   word-break: break-all;
+}
+.list-head {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.sub-small {
+  font-size: 15px;
+}
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* 一覧の行: 取引先と金額（1 行目）、日付と状態（2 行目） */
+.doc-main,
+.doc-meta {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.doc-main {
+  font-weight: 700;
+}
+.doc-vendor {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.doc-amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.doc-none {
+  font-weight: 400;
+  color: var(--muted);
+}
+.doc-meta {
+  align-items: center;
+}
+.doc-meta .sub {
+  font-size: 15px;
+}
+.file-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.file-row .file {
+  flex: 1;
+  min-width: 0;
+}
+.file-row .btn {
+  flex: none;
+  width: auto;
 }
 .badge {
   font-size: 13px;
@@ -693,6 +754,12 @@ button:disabled {
   font-size: 13px;
   color: var(--m-fg2);
 }
+.m-loaderr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
 .m-msg {
   padding: 10px 12px;
   background: var(--m-warn-bg);
@@ -957,6 +1024,10 @@ button:disabled {
   font-size: 13px;
   color: var(--m-sub);
   overflow-wrap: anywhere;
+}
+/* 後ろに書いた .m-nav-sub に .m-warn-text が負けるので、両方の形で書く */
+.m-nav-sub.m-warn-text {
+  color: var(--m-out-text);
 }
 .m-count {
   flex: none;
@@ -1743,6 +1814,8 @@ button:disabled {
   min-height: 44px;
 }
 .m-switchrow-box {
+  /* 縦 flex のシートの中で縮むと、説明が枠の外へはみ出す */
+  flex: none;
   padding: 12px;
   border: 1px solid var(--m-line);
   border-radius: 10px;
@@ -2516,7 +2589,7 @@ button:disabled {
     margin: 0 auto;
   }
 }
-/* 分析（#74。pwa/src/money/analysis/）。カテゴリの色 k-0〜k-11（台帳の color）・k-none（未分類・台帳に無い値）は analysis/colors.ts。PC 幅（1024px 以上）は 3 カラムで最大 1280px */
+/* 分析（#74。pwa/src/money/analysis/）。カテゴリの色 k-0〜k-11（台帳の color）・k-other（「その他」の既定の灰色）・k-none（未分類・台帳に無い値）は analysis/colors.ts。PC 幅（1024px 以上）は 3 カラムで最大 1280px */
 :root {
   --m-k0: #2563eb;
   --m-k1: #f59e0b;
@@ -2530,6 +2603,7 @@ button:disabled {
   --m-k9: #475569;
   --m-k10: #78350f;
   --m-k11: #c026d3;
+  --m-k-other: #737373;
   --m-k-none: #9ca3af;
 }
 @media (prefers-color-scheme: dark) {
@@ -2546,6 +2620,7 @@ button:disabled {
     --m-k9: #94a3b8;
     --m-k10: #b45309;
     --m-k11: #e879f9;
+    --m-k-other: #d4d4d4;
     --m-k-none: #6b7280;
   }
 }
@@ -2596,6 +2671,10 @@ button:disabled {
 .k-11 {
   fill: var(--m-k11);
   background: var(--m-k11);
+}
+.k-other {
+  fill: var(--m-k-other);
+  background: var(--m-k-other);
 }
 .k-none {
   fill: var(--m-k-none);

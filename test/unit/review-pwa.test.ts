@@ -14,6 +14,7 @@ import {
   missingRequired,
   parseAmount,
   pickCandidate,
+  readFailText,
   requestBody,
   type DataModel,
   type Values,
@@ -104,6 +105,8 @@ describe('入力と表示', () => {
     assert.equal(errorText(422, { reason: 'missing_required', fields: ['txn_date', 'payment'] }), '未入力: 日付・支払手段');
     assert.match(errorText(409, {}), /読み直しました/);
     assert.match(errorText(0, null), /通信できません/);
+    assert.equal(readFailText('カード', 0), '通信できませんでした。電波の良い所で開き直してください。');
+    assert.equal(readFailText('カード', 500), 'カードを読み込めませんでした。時間をおいて開き直してください（HTTP 500）。');
     assert.equal(errorText(422, { reason: 'not_sendable', messages: ['内訳を直してください。', '按分を直してください。'] }), '内訳を直してください。 按分を直してください。');
   });
 });
@@ -117,6 +120,8 @@ describe('要対応タブ（T4-5）', () => {
     assert.equal(resolveMessage('dismiss', 200), '対応済みにしました。');
     assert.match(resolveMessage('retry', 409), /自動では直せません/);
     assert.match(resolveMessage('retry', 0), /通信できません/);
+    assert.equal(resolveMessage('retry', 500), '処理できませんでした。時間をおいてもう一度試してください（HTTP 500）。');
+    for (const r of ['upload', 'extract', 'meta', 'send']) assert.match(reasonText(`${r}_retries_exhausted`), /繰り返し失敗しました$/);
   });
 
   const item = (detail?: Record<string, unknown> | null): AttentionItem => ({
@@ -156,15 +161,15 @@ describe('バックアップの警告帯', () => {
   });
 });
 
-describe('freee の再認可の帯', () => {
+describe('freee の再認証の帯', () => {
   test('freee_reauth_required が true のときだけ出す', () => {
-    assert.equal(reauthWarning({ freee_reauth_required: true }), 'freee の再認可が必要です。サーバーで keihi freee auth を実行してください');
+    assert.equal(reauthWarning({ freee_reauth_required: true }), 'freee の再認証が必要です。サーバーで keihi freee auth を実行してください。');
     assert.equal(reauthWarning({ freee_reauth_required: false }), null);
     assert.equal(reauthWarning({}), null);
   });
 });
 
-describe('メールの再認可の帯', () => {
+describe('メールの再認証の帯', () => {
   test('reauth_required のアカウントごとに 1 本。取り込みが無効・mail が無いなら出さない', () => {
     const accounts = [
       { id: 'personal', reauth_required: true, attention_count: 0 },
@@ -172,8 +177,8 @@ describe('メールの再認可の帯', () => {
       { id: 'shop-2', reauth_required: true, attention_count: 1 },
     ];
     assert.deepEqual(mailReauthWarnings({ mail: { enabled: true, accounts } }), [
-      'メール（personal）の再認可が必要です。サーバーで keihi gmail auth personal を実行してください',
-      'メール（shop-2）の再認可が必要です。サーバーで keihi gmail auth shop-2 を実行してください',
+      'メール（personal）の再認証が必要です。サーバーで keihi gmail auth personal を実行してください。',
+      'メール（shop-2）の再認証が必要です。サーバーで keihi gmail auth shop-2 を実行してください。',
     ]);
     assert.deepEqual(mailReauthWarnings({ mail: { enabled: false, accounts } }), []);
     assert.deepEqual(mailReauthWarnings({ mail: { enabled: true, accounts: [] } }), []);

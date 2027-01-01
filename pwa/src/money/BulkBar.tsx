@@ -176,7 +176,7 @@ export function CategoryPicker({
         </button>
         {onCreate && (
           <button type="button" class="m-catnew" onClick={() => onCreate({ label: '', color: assignable(cats).length % CATEGORY_COLORS, error: '' })}>
-            新しく作る…
+            カテゴリを追加…
           </button>
         )}
       </div>
@@ -237,7 +237,7 @@ export function BulkNoticeBand({
         <p>
           <span>{notice.rulesText}</span>
           <button type="button" class="m-bulknote-act" disabled={busy} onClick={() => onDeleteRules(notice.rules)}>
-            消す
+            削除
           </button>
         </p>
       )}

@@ -40,6 +40,7 @@ import {
   type AccountKind,
   type BankStatus,
   type CsvImportResult,
+  type LoadState,
   type MonthlySummary,
 } from './model.ts';
 import { ScreenHead } from './Money.tsx';
@@ -178,7 +179,7 @@ function SettlementFields({ draft, accounts, idp, onChange }: { draft: AccountDr
           value={draft.card_settlement_pattern}
           onInput={(e) => onChange({ ...draft, card_settlement_pattern: e.currentTarget.value })}
         />
-        <span class="m-sub">銀行の明細の摘要に含まれる文字。長音記号は入れない。</span>
+        <span class="m-sub">銀行明細の摘要に含まれる文字を入れてください（伸ばし棒「ー」は不要です）。</span>
       </label>
     </>
   );
@@ -246,7 +247,7 @@ export function AccountCard({
               同期エラー: {s.last_error}（{shortTime(s.last_sync_at, today)}）
             </span>
           )}
-          {stopped && <span class="m-sub m-err">freee の口座連携が止まっています（{link}）。freee の「口座」画面で確認してください</span>}
+          {stopped && <span class="m-sub m-err">freee の口座連携が止まっています（{link}）。freee の「口座」画面で確認してください。</span>}
         </span>
         <span class="m-acct-bal">
           {a.kind === 'card' && usage !== undefined ? (
@@ -303,7 +304,7 @@ export function AccountCard({
               ))}
             </div>
           </fieldset>
-          <Switch label="有効" sub="切ると同期と集計から外す" checked={draft.active} onChange={(v) => onDraft({ ...draft, active: v })} />
+          <Switch label="有効" sub="切ると同期と集計から外れます" checked={draft.active} onChange={(v) => onDraft({ ...draft, active: v })} />
           {a.kind === 'card' && <SettlementFields draft={draft} accounts={accounts} idp={idp} onChange={onDraft} />}
           <div class="m-grid2">
             <button type="button" class="m-btn m-btn-primary" disabled={busy || !dirty} onClick={onSave}>
@@ -374,9 +375,17 @@ export function AccountsView({
   );
 }
 
+// 口座が 1 つも無いときの文。読めなかったときは「まだありません」と言い切らない。
+export function accountsText(s: LoadState): string {
+  if (s === 'loading') return '読み込み中…';
+  if (s === 'error') return '口座を読み込めませんでした。時間をおいて開き直してください。';
+  return '口座はまだありません。上の「今すぐ同期」か、下の「CSV だけの口座を追加」から取り込んでください。';
+}
+
 export function Accounts({
   today,
   accounts,
+  accountsState,
   focus,
   locked,
   onChanged,
@@ -385,6 +394,7 @@ export function Accounts({
 }: {
   today: string;
   accounts: Account[];
+  accountsState: LoadState;
   focus?: string;
   locked: boolean;
   onChanged: () => Promise<void>;
@@ -494,7 +504,7 @@ export function Accounts({
         <section class="m-card m-sync" aria-label="同期">
           <div>
             <b>最終同期 {shortTime(lastOk, today)}</b>
-            <span class="m-sub">毎朝自動で同期します。手動は 10 分あけて</span>
+            <span class="m-sub">毎朝自動で同期します（手動の同期は 10 分間隔）。</span>
           </div>
           <button type="button" class="m-btn m-btn-accent m-btn-round" disabled={busy} onClick={() => void sync()}>
             <Icon name="sync" size={18} />
@@ -506,7 +516,9 @@ export function Accounts({
             {msg}
           </p>
         )}
-        {accounts.length === 0 && <p class="m-empty">口座はまだありません。</p>}
+        {accounts.length === 0 && (
+          <p class="m-empty">{accountsText(accountsState)}</p>
+        )}
         <AccountsView
           rows={withStatus(accounts, status)}
           today={today}

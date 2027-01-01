@@ -19,11 +19,11 @@ export function backupWarning(b: BackupStatus | undefined, now: Date): string | 
 
 // freee の再認可（settings.freee_reauth_required = 1）。`keihi freee auth` で 0 に戻るまで出す。
 export function reauthWarning(st: StatusResponse): string | null {
-  return st.freee_reauth_required === true ? 'freee の再認可が必要です。サーバーで keihi freee auth を実行してください' : null;
+  return st.freee_reauth_required === true ? 'freee の再認証が必要です。サーバーで keihi freee auth を実行してください。' : null;
 }
 
 // メールの取り込みの再認可（GET /api/status の mail.accounts[].reauth_required）。アカウントごとに 1 本。取り込みが無効なら出さない。
 export function mailReauthWarnings(st: StatusResponse): string[] {
   if (!st.mail?.enabled) return [];
-  return st.mail.accounts.filter((a) => a.reauth_required).map((a) => `メール（${a.id}）の再認可が必要です。サーバーで keihi gmail auth ${a.id} を実行してください`);
+  return st.mail.accounts.filter((a) => a.reauth_required).map((a) => `メール（${a.id}）の再認証が必要です。サーバーで keihi gmail auth ${a.id} を実行してください。`);
 }
