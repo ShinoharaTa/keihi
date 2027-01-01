@@ -54,7 +54,7 @@ export function FieldsEditor({ rejection, idp, fields, today, disabled = false, 
         </label>
         <label class="toggle">
           <input type="checkbox" disabled={disabled} checked={fields.force} onChange={(e) => onChange({ force: (e.currentTarget as HTMLInputElement).checked })} />
-          <span>画質要件を満たさなくても送信する（紙の原本を保管）</span>
+          <span>要件を満たさなくても送信する（紙の原本を保管する）</span>
         </label>
       </details>
     </div>

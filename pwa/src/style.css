@@ -906,6 +906,9 @@ button:disabled {
 }
 .detail .review-placeholder { display: grid; }
 .review-main > .msg {
+  max-height: 25dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 8px 16px;
 }
@@ -928,6 +931,14 @@ button:disabled {
   position: absolute;
   right: 12px;
   top: 12px;
+  background: var(--surface);
+}
+.zoom-error {
+  position: absolute;
+  bottom: 0;
+  margin: 0;
+  padding: 8px;
+  color: var(--error);
   background: var(--surface);
 }
 .receipt-zoom {

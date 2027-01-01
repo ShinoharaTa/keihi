@@ -3,5 +3,6 @@ export function reviewKeyAction(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'meta
   if (e.ctrlKey || e.metaKey) return e.key === 'Enter' ? 'approve' : undefined;
   if (e.key === 'Escape') return 'close';
   if (e.key === 'Enter' && row) return 'edit';
-  if (!typing && (e.key === 'j' || e.key === 'k')) return e.key === 'j' ? 1 : -1;
+  const key = e.key.toLowerCase();
+  if (!typing && (key === 'j' || key === 'k')) return key === 'j' ? 1 : -1;
 }

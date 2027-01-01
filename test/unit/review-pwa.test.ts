@@ -103,7 +103,7 @@ describe('入力と表示', () => {
   });
   test('errorText', () => {
     assert.equal(errorText(422, { reason: 'missing_required', fields: ['txn_date', 'payment'] }), '日付・支払手段を入力してください。');
-    assert.match(errorText(409, {}), /もう一度確定/);
+    assert.match(errorText(409, {}), /最新の内容/);
     assert.match(errorText(0, null), /通信できません/);
     assert.equal(readFailText('カード', 0), '通信できませんでした。電波の良い所で開き直してください。');
     assert.equal(readFailText('カード', 500), 'カードを読み込めませんでした。時間をおいて開き直してください。');

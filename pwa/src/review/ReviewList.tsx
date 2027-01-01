@@ -12,7 +12,10 @@ import { reviewKeyAction } from './keys.ts';
 import { useWide } from '../money/useWide.ts';
 import { ReviewCard, reviewKey } from './ReviewCard.tsx';
 import { showToast } from '../ui/notices.ts';
-import { daysLeftText, ENDPOINTS, errorText, isUrgent, readFailText, requestBody, type CardResponse, type Values } from './model.ts';
+import { conflictText, daysLeftText, ENDPOINTS, errorText, isUrgent, readFailText, requestBody, type CardResponse, type Values } from './model.ts';
+
+// 別タブ経由で ReviewList 自体を開き直した場合にも、保存済みの書類だけを同期する。
+const reopened = new Map<string, () => Promise<void>>();
 
 export type ListItem = DocSummary & { id: string; status: string; deadline_on: string; days_left: number; needs_attention_reason: string | null };
 
@@ -57,13 +60,13 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
     return list;
   }, []);
 
-  const open = useCallback(async (id: string, conflict = false) => {
+  const open = useCallback(async (id: string, conflict?: { before: Values; draft: Values; approve: boolean }) => {
     const seq = ++request.current;
     const r = await getJson<CardResponse>(`/api/documents/${encodeURIComponent(id)}/card`);
     if (seq !== request.current) return;
     if (r.ok) {
       setCard(r.data);
-      if (conflict) setMsg(errorText(409, null));
+      if (conflict) setMsg(conflictText(conflict.before, conflict.draft, r.data, conflict.approve));
     } else setMsg(readFailText('カード', r.status));
   }, []);
 
@@ -72,8 +75,17 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
     setCard(null);
     setSaved(false);
     setMsg('');
-    if (openId !== undefined) void open(openId);
+    if (openId === undefined) return;
+    void open(openId);
+    const sync = async () => {
+      setSaved(true);
+      setMsg('');
+      await open(openId);
+      if (reopened.get(openId) === sync) setSaved(false);
+    };
+    reopened.set(openId, sync);
     return () => {
+      reopened.delete(openId);
       request.current++;
     };
   }, [openId, view, open]);
@@ -167,6 +179,7 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
       if (r.status === 200) {
         if (here()) setSaved(true);
         clearStash(reviewKey(id));
+        if (!here()) await reopened.get(id)?.();
         onChanged();
         const remaining = ordered(await load(), later).filter((x) => x.id !== id);
         if (!here()) return;
@@ -178,7 +191,7 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
         return;
       }
       if (!here()) return showToast(r.status === 409 ? 'ほかで更新されました。内容をもう一度確認してください。' : errorText(r.status, r.body));
-      if (r.status === 409) await open(id, true);
+      if (r.status === 409) await open(id, { before: current.dataModel.values, draft, approve: action === 'approve' });
       else setMsg(errorText(r.status, r.body));
     } finally {
       setBusy(false);
@@ -224,7 +237,7 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
           <ReviewRows list={Array.isArray(items) ? rows : items} selected={openId} onOpen={select} />
         </section>
         {current ? (
-          <ReviewCard key={openId} card={current} busy={busy} saved={saved} onDecide={decide} onLater={postpone} onReturn={() => onOpen(current.dataModel.document_id)} />
+          <ReviewCard key={openId} card={current} busy={busy || saved} saved={saved} onDecide={decide} onLater={postpone} onReturn={() => onOpen(current.dataModel.document_id)} />
         ) : (
           <p class="review-placeholder">{openId ? (msg ? '' : '読み込み中…') : rows.length ? '確認する領収書を選んでください。' : ''}</p>
         )}
@@ -293,7 +306,7 @@ export function ReviewRows({ list, selected, onOpen }: { selected?: string; list
       <div class="empty">
         要確認の領収書はありません。新しい領収書を撮影できます。
         <a class="btn" href="#/capture">
-          撮影へ
+          撮影を開く
         </a>
       </div>
     );

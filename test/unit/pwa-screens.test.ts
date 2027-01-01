@@ -272,6 +272,52 @@ describe('遅れた応答と保存していない入力', () => {
       await go('more');
       assert.equal(stash.peekStash('review:D1'), null);
     });
+    test('拡大と縮小で描画幅を単位付きで変更する', async () => {
+      await start('#/more');
+      const { Zoom } = await vite.ssrLoadModule('/src/review/Zoom.tsx');
+      render(h(Zoom, { src: '/image', close: () => {} }), root as never);
+      const width = () => root.all('img')[0]?.style.width;
+      assert.equal(width(), '100%');
+      await click('拡大');
+      assert.equal(width(), '200%');
+      await click('縮小');
+      assert.equal(width(), '100%');
+    });
+    test('拡大部品を取得できなくても元画像と再試行を残す', async () => {
+      await start('#/more');
+      const { Preview } = await vite.ssrLoadModule('/src/review/ReviewCard.tsx');
+      render(h(Preview, { src: '/image', loadZoom: () => Promise.reject(new Error()) }), root as never);
+      await click('拡大');
+      assert.match(root.text, /拡大を開けませんでした/);
+      assert.equal(root.all('img')[0]?.attrs.get('src'), '/image');
+      assert.ok(button('拡大'));
+    });
+    test('未編集の私用操作で409なら最新の内容だけを案内する', async () => {
+      await start('#/review/D1');
+      await sees('私用にする');
+      await click('私用にする');
+      net.reply('mark_private', {}, 409);
+      await sees('最新の内容を表示しています。');
+      assert.doesNotMatch(root.text, /もう一度確定|編集した項目/);
+    });
+    test('別タブから同じ書類に戻ってから確定成功しても古い下書きを復活させない', async () => {
+      await start('#/review/D1');
+      await sees('この内容で確定する');
+      await type(root.all('input')[0], '送信時');
+      await click('この内容で確定する');
+      await go('more');
+      await go('review', {}, 'D1');
+      assert.equal(root.all('input')[0]?.value, '送信時');
+      const fresh = card('D1');
+      fresh.dataModel.values.vendor = '保存後';
+      net.routes['/api/documents/D1/card'] = fresh;
+      net.reply('/approve', {});
+      await settle();
+      assert.equal(root.all('input')[0]?.value, '保存後');
+      assert.doesNotMatch(root.text, /変更を戻す/);
+      await go('more');
+      assert.equal(stash.peekStash('review:D1'), null);
+    });
     test('409 は自動再送せず自分の取引先と最新の金額を残す。成功時に退避を消す', async () => {
       await start('#/review/D1');
       await sees('重複にする');
@@ -285,6 +331,8 @@ describe('遅れた応答と保存していない入力', () => {
       net.routes['/api/documents/D1/card'] = fresh;
       net.reply('/approve', {}, 409);
       await sees('もう一度確定');
+      assert.match(root.text, /取引先：最新は「他の変更」、入力は「手入力」/);
+      assert.doesNotMatch(root.text, /金額：最新/);
       assert.equal(net.waiting.length, 0);
       assert.equal(root.all('input')[0]?.value, '手入力');
       assert.equal(root.all('input')[1]?.value, '500');
@@ -295,6 +343,8 @@ describe('遅れた応答と保存していない入力', () => {
     });
     test('PC のキー操作は入力、修飾、長押し、変換中を区別する', () => {
       const key = (key: string, props: Partial<KeyboardEvent> = {}, typing = false) => reviewKeyAction({ key, ...props } as KeyboardEvent, typing, true);
+      assert.equal(key('J'), 1);
+      assert.equal(key('K'), -1);
       assert.equal(key('j'), 1);
       assert.equal(key('k'), -1);
       assert.equal(key('j', {}, true), undefined);

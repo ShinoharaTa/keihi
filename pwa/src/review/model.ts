@@ -4,7 +4,7 @@
 // - スキャン（dataModel.integrity_checked がある）は、同等確認のチェックを approve のときだけ integrity_checked で送る（T004）。
 //   integrity_checked_at が入っていれば確認済みの日付を出す（東京の暦日）。
 // - 確定ボタンは R10 の必須（日付・金額・取引先・科目・税・支払手段）がそろったときだけ押せる。
-import type { TaxCategory, TaxRow } from './catalog.ts';
+import { findComponent, renderableComponents, type TaxCategory, type TaxRow } from './catalog.ts';
 
 export type Values = {
   txn_date: string | null;
@@ -128,11 +128,34 @@ export function readFailText(what: string, status: number): string {
 export function errorText(status: number, body: unknown): string {
   const b = (typeof body === 'object' && body !== null ? body : {}) as { reason?: unknown; fields?: unknown; messages?: unknown };
   if (status === 0) return '通信できませんでした。もう一度押してください。';
-  if (status === 409) return 'ほかで更新されました。最新の内容に編集した項目を重ねました。内容を確認してもう一度確定してください。';
+  if (status === 409) return 'ほかで更新されました。最新の内容を表示しています。';
   if (status === 422 && b.reason === 'missing_required' && Array.isArray(b.fields)) {
     return `${b.fields.map((f) => FIELD_LABELS[f as FieldName] ?? '必須項目').join('・')}を入力してください。`;
   }
   if (status === 422 && b.reason === 'not_sendable' && Array.isArray(b.messages)) return b.messages.map(String).join(' ');
   if (status === 422) return '入力に誤りがあります。';
   return `確定できませんでした。入力を確認してもう一度試してください。`;
+}
+
+// 編集した項目のうち、他の端末でも変更され、結果が異なるものだけを示す。
+export function conflictText(before: Values, draft: Values, card: CardResponse, approve: boolean): string {
+  const latest = card.dataModel;
+  const payments = findComponent(renderableComponents(card.surface), 'PaymentChips')?.options;
+  const mine = changedValues(before, draft);
+  const remote = changedValues(before, latest.values);
+  const fields = Object.keys(mine) as FieldName[];
+  const display = (key: FieldName, values: Values) => {
+    const v = values[key];
+    if (v === null) return '—';
+    if (key === 'payment') return payments?.find((p) => p.id === v)?.label ?? '支払手段不明';
+    if (key === 'account_id') return latest.accounts.find((a) => a.id === v)?.name ?? '科目名不明';
+    if (key === 'tax_id' && values.tax_id) return TAX_LABELS[values.tax_id];
+    if (key === 'amount') return formatAmount(values.amount);
+    if (typeof v === 'boolean') return v ? 'はい' : 'いいえ';
+    return String(v);
+  };
+  const differences = fields.filter((k) => k in remote && !same(mine[k], remote[k]))
+    .map((k) => FIELD_LABELS[k] + '：最新は「' + display(k, latest.values) + '」、入力は「' + display(k, draft) + '」です。');
+  const intro = fields.length ? 'ほかで更新されました。編集した項目を残しました。' : errorText(409, null);
+  return [intro, ...differences, approve ? '内容を確認してもう一度確定してください。' : '内容を確認してもう一度操作してください。'].join(' ');
 }

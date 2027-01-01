@@ -1,5 +1,5 @@
 // surface で許可された欄と操作だけを描画する。本人の編集は差分で持ち、409 後も最新のカードに重ねる。
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { Button, focusField } from '../ui/Button.tsx';
 import { Choice } from '../ui/Choice.tsx';
 import { clearStash, peekStash, useStash } from '../ui/stash.ts';
@@ -31,7 +31,8 @@ type Props = {
 type Edit = { changes: Partial<Values>; amount?: string; checked?: boolean };
 export const reviewKey = (id: string) => 'review:' + id;
 
-function Preview({ src }: { src: string }) {
+export function Preview({ src, loadZoom = () => import('./Zoom.tsx') }: { src: string; loadZoom?: () => Promise<typeof import('./Zoom.tsx')> }) {
+  const [zoomError, setZoomError] = useState(false);
   const [Zoom, setZoom] = useState<typeof import('./Zoom.tsx').Zoom | null>(null);
   const [failed, setFailed] = useState(false);
   if (failed) return <div class="receipt">画像を表示できません。原本を確認してください。</div>;
@@ -43,15 +44,17 @@ function Preview({ src }: { src: string }) {
         class="btn"
         onClick={async () => {
           try {
-            const mod = await import('./Zoom.tsx');
+            const mod = await loadZoom();
+            setZoomError(false);
             setZoom(() => mod.Zoom);
           } catch {
-            setFailed(true);
+            setZoomError(true);
           }
         }}
       >
         拡大
       </button>
+      {zoomError && <p class="zoom-error" role="alert">拡大を開けませんでした。もう一度押してください。</p>}
       {Zoom && <Zoom src={src} close={() => setZoom(null)} />}
     </div>
   );
@@ -62,6 +65,9 @@ export function ReviewCard({ card, saved, busy, onDecide, onReturn, onLater }: P
   const dm = card.dataModel;
   const key = reviewKey(dm.document_id);
   const [edit, update] = useState<Edit>(() => peekStash<Edit>(key) ?? { changes: {} });
+  useLayoutEffect(() => {
+    if (saved) update({ changes: {} });
+  }, [saved]);
   const draft = { ...dm.values, ...edit.changes };
   // 金額は無効な入力途中の文字列も残す。その間は最新値で確定させない。
   if (edit.amount !== undefined) draft.amount = parseAmount(edit.amount);
@@ -94,7 +100,7 @@ export function ReviewCard({ card, saved, busy, onDecide, onReturn, onLater }: P
         <fieldset disabled={busy} class="review-fields">
           <div class="review-info">
             <span class={isUrgent(dm.days_left) ? 'badge badge-warn' : 'sub'}>{daysLeftText(dm.days_left)}</span>
-            <span class="sub">{dm.deadline_on}</span>
+            <span class="sub">期限 {dm.deadline_on}</span>
           </div>
           {vendor && (
             <label class="label">
@@ -227,7 +233,7 @@ export function ReviewCard({ card, saved, busy, onDecide, onReturn, onLater }: P
         </fieldset>
         {bar && (
           <div class="review-actions">
-            <p class="sub key-help">⌘ / Ctrl + Enter で確定　Esc で閉じる</p>
+            <p class="sub key-help">⌘↵ / Ctrl+↵ で確定　Esc で閉じる</p>
             {bar.actions.includes('approve') && (
               <Button
                 kind="primary"

@@ -16,7 +16,7 @@ export function Zoom({ src, close }: { src: string; close: () => void }) {
           拡大
         </Button>
       </div>
-      <img src={src} alt="領収書" style={{ width: scale * 640 }} />
+      <img src={src} alt="領収書" style={{ width: `${scale * 100}%` }} />
     </dialog>
   );
 }
