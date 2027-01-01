@@ -460,11 +460,11 @@ export type AnalysisProps = {
   onMore: () => void;
   onTxns: () => void;
   onFilter: (open: boolean) => void;
-  // カテゴリの管理（Categories.tsx）へ
+  // カテゴリ管理（Categories.tsx）へ
   onCategories: () => void;
 };
 
-// 画面全体（PC は 3 カラム: 左 = 期間・向き・タグとその下に「カテゴリの管理」、中央 = 合計 → 推移 → クロス表、右 = ドリルダウン。スマホは 1 カラムで、上の帯に期間と絞り込み・その横に「カテゴリの管理」）。
+// 画面全体（PC は 3 カラム: 左 = 期間・向き・タグとその下に「カテゴリ管理」、中央 = 合計 → 推移 → クロス表、右 = ドリルダウン。スマホは 1 カラムで、上の帯に期間と絞り込み・その横に「カテゴリ管理」）。
 export function AnalysisView(p: AnalysisProps) {
   const barSel = p.pick && p.pick.category === undefined && p.pick.tag === (p.tag || undefined) ? p.pick.start : null;
   const center = p.view ? (
@@ -481,7 +481,7 @@ export function AnalysisView(p: AnalysisProps) {
   const filters = <FilterControls side={p.side} tag={p.tag} onSide={p.onSide} onTag={p.onTag} />;
   const manage = (
     <button type="button" class="btn m-an-manage" onClick={p.onCategories}>
-      カテゴリの管理
+      カテゴリ管理
     </button>
   );
   if (p.wide) {

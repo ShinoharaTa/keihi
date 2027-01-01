@@ -1327,7 +1327,7 @@ describe('SSR スナップショット', () => {
     const m = await load('/src/money/Money.tsx');
     const out = [html(m.Pending!, { label: '経費', failed: false }), html(m.Pending!, { label: '経費', failed: true })].join('\n');
     assert.match(out, /読み込み中…/);
-    assert.match(out, /経費の画面を読めませんでした/);
+    assert.match(out, /経費の画面を読み込めませんでした。再読み込みしてください。/);
     t.assert.snapshot(lines(out));
   });
 

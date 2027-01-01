@@ -178,6 +178,11 @@ describe('style.css', () => {
       assert.equal(get(dark, name!), norm(darkValue!), `${name}（ダーク）`);
     }
   });
+  test('確認の区分の ✓ は件数の前（320px で文字に重ねない）。警告を開いた一覧は高さに上限があり中でスクロールする', () => {
+    assert.match(rule(".review-tabs > [aria-current='page']::before"), /content: none/);
+    assert.match(rule(".review-tabs > [aria-current='page'] .seg-count::before"), /content: '✓ '/);
+    assert.match(rule('.notice ul'), /max-height: [\s\S]*overflow-y: auto/);
+  });
   test('通知の操作は縦に折れない。無効の主ボタンは薄くせず、文言が読める', () => {
     assert.match(rule('.notice-act'), /white-space: nowrap/);
     assert.match(rule('.notice-act'), /flex-shrink: 0/);

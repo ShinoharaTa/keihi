@@ -1,0 +1,423 @@
+// 応答が遅れている間に画面を離れたときの動き（#128 のレビュー）。実際の画面を最小の DOM で動かし、応答の順番をテストが決める。
+// - 離れた後に届いた応答で、別の画面から引き戻さない。
+// - 保存していない入力は、読み込み中にもう一度離れても残る。消えるのは保存か「変更を戻す」だけ。
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { h, render } from 'preact';
+import type { ViteDevServer } from 'vite';
+import type { Intent, View } from '../../pwa/src/nav/route.ts';
+import type { Entry, Router } from '../../pwa/src/nav/router.ts';
+import { fakeFetch, fakeWin, FakeNode, installDom } from './pwa-dom-helpers.ts';
+import { startSsr } from './pwa-ssr-helpers.ts';
+
+const TODAY = '2026-12-18';
+const TAX = '/api/tax/profile';
+const ACCOUNTS = '/api/accounts';
+const SCHEDULED = '/api/scheduled_items?all=1';
+const doc = (id: string) => ({ id, status: 'needs_review', received_on: '2026-12-10', txn_date: '2026-12-10', vendor: id, amount: 100, kind: 'scan', deadline_on: '2026-12-28', days_left: 5, needs_attention_reason: null });
+const card = (id: string) => ({
+  card_id: `card-${id}`,
+  surface: { catalogId: 'keihi.catalog/v1', surfaceId: 's', components: [{ id: 'bar', component: 'DecisionBar', actions: ['approve', 'personal', 'duplicate'] }] },
+  dataModel: {
+    document_id: id,
+    status: 'needs_review',
+    deadline_on: '2026-12-28',
+    days_left: 5,
+    version: 1,
+    values: { txn_date: null, amount: null, tax_by_rate: [], vendor: null, invoice_reg_no: null, qualified_invoice: false, account_id: null, tax_id: null, payment: null, proration_pct: 100, memo: null },
+    sources: {},
+    accounts: [],
+    warnings: [],
+  },
+});
+const account = (id: string, name: string) => ({
+  id,
+  name,
+  kind: 'paypay',
+  source: 'csv',
+  default_tag: 'unset',
+  mcp_visibility: 'summary',
+  include_in_cashflow: true,
+  card_settlement_account_id: null,
+  card_settlement_pattern: null,
+  active: true,
+  sync_status: null,
+  latest_balance: null,
+});
+const txn = (id: string) => ({
+  id,
+  account_id: 'A1',
+  account_name: '口座',
+  txn_date: TODAY,
+  amount: 500,
+  side: 'income',
+  description: `摘要${id}`,
+  balance: null,
+  tag: 'unset',
+  category: null,
+  tag_source: null,
+  excluded: false,
+  transfer_kind: null,
+});
+const item = (id: string, name: string) => ({
+  id,
+  direction: 'out',
+  name,
+  amount: 1000,
+  amount_kind: 'fixed',
+  recurrence: 'monthly',
+  anchor_date: '2026-12-25',
+  end_date: null,
+  category: 'other',
+  notify_days_before: 7,
+  active: true,
+  origin: 'manual',
+  pinned: 0,
+});
+
+let vite: ViteDevServer;
+let undoDom: () => void;
+let net: ReturnType<typeof fakeFetch>;
+let root: FakeNode;
+let router: Router;
+let close: () => void;
+let stash: typeof import('../../pwa/src/ui/stash.ts');
+let notices: typeof import('../../pwa/src/ui/notices.ts');
+
+const settle = () => new Promise((r) => setTimeout(r, 90)); // hooks の effect（最長 35ms）が続けて 2 回動くまで
+const until = async (ok: () => unknown, what: string) => {
+  for (let i = 0; i < 200; i++) {
+    if (ok()) return settle();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`現れない: ${what}\n${root.text}`);
+};
+const sees = (t: string) => until(() => root.text.includes(t), t);
+const button = (t: string) => root.all('button').find((b) => b.text.includes(t));
+const fire = async (n: FakeNode | undefined, type: string, set: Partial<FakeNode> = {}) => {
+  assert.ok(n, `部品が無い（${type}）\n${root.text}`);
+  Object.assign(n, set);
+  for (const f of [...(n.listeners.get(type) ?? [])]) f.call(n, { type, target: n, currentTarget: n, preventDefault: () => {} });
+  await settle();
+};
+const click = async (t: string) => {
+  const b = button(t);
+  assert.ok(!b?.disabled, `押せない: ${t}`);
+  await fire(b, 'click');
+};
+const type = (n: FakeNode | undefined, value: string) => fire(n, 'input', { value });
+const go = async (view: View, intent?: Intent, id?: string) => {
+  router.go(view, intent, id);
+  await settle();
+};
+const toast = () => notices.noticeState().toast;
+
+// main.tsx と同じつなぎ方で画面を出す（お金の画面は Money をそのまま使う）。
+async function start(hash: string) {
+  const load = (f: string) => vite.ssrLoadModule(f) as Promise<Record<string, any>>;
+  const { createRouter } = await load('/src/nav/router.ts');
+  const { isMoney, isReview } = await load('/src/nav/route.ts');
+  const { ReviewList } = await load('/src/review/ReviewList.tsx');
+  const { Money } = await load('/src/money/Money.tsx');
+  const r: Router = createRouter(fakeWin(hash).win);
+  router = r;
+  root = new FakeNode(1, 'div');
+  const draw = (e: Entry) =>
+    render(
+      isReview(e.view)
+        ? h(ReviewList, { view: e.view, openId: e.id, onOpen: (x: string) => r.go('review', {}, x), onNext: (x: string) => r.replace('review', {}, x), onClose: r.back, hold: r.hold, onChanged: () => {} })
+        : isMoney(e.view)
+          ? h(Money, { today: TODAY, entry: e, router: r } as never)
+          : h('p', null, 'その他の画面'),
+      root as never,
+    );
+  r.subscribe(draw);
+  draw(r.current());
+  close = () => {
+    render(null, root as never);
+    r.stop();
+  };
+}
+
+describe('遅れた応答と保存していない入力', () => {
+  before(async () => {
+    undoDom = installDom();
+    vite = await startSsr();
+    stash = (await vite.ssrLoadModule('/src/ui/stash.ts')) as typeof stash;
+    notices = (await vite.ssrLoadModule('/src/ui/notices.ts')) as typeof notices;
+  });
+  after(async () => {
+    await vite.close();
+    undoDom();
+  });
+  beforeEach(() => {
+    net = fakeFetch({
+      '/api/documents?status=review': { items: [doc('D1'), doc('D2')] },
+      '/api/attention': { items: [] },
+      '/api/documents/D1/card': card('D1'),
+      '/api/documents/D2/card': card('D2'),
+      '/api/categories?all=1': { items: [], uncategorized_label: '未分類' },
+      [ACCOUNTS]: { accounts: [account('A1', '口座一'), account('A2', '口座二')] },
+      '/api/bank/status': { accounts: [] },
+      [TAX]: { profile: null, years: [], presets: [], missing: ['profile'] },
+      '/api/recurrence_candidates?state=open': { candidates: [] },
+      [SCHEDULED]: { items: [item('S1', '家賃'), item('S2', '電話')] },
+      '/api/scheduled_items/upcoming?days=1096': { items: [] },
+      '/api/tax/estimates': { created_at: null },
+      '/api/large_expenses': { items: [] },
+    });
+  });
+  afterEach(async () => {
+    close();
+    await settle();
+    for (const k of ['tax', 'accounts:new', 'accounts:edit:A1', 'accounts:edit:A2', 'schedule:new', 'schedule:item:S1', 'schedule:item:S2']) stash.clearStash(k);
+    notices.dismissToast();
+    net.restore();
+  });
+
+  describe('確認カード', () => {
+    test('そのまま待てば、次の領収書に進む', async () => {
+      await start('#/review/D1');
+      await sees('重複にする');
+      await click('重複にする');
+      net.reply('mark_duplicate', {});
+      await until(() => router.current().id === 'D2', 'D2');
+    });
+    test('応答を待つ間に「その他」へ移ったら、引き戻さない', async () => {
+      await start('#/review/D1');
+      await sees('重複にする');
+      await click('重複にする');
+      await go('more');
+      net.reply('mark_duplicate', {});
+      await settle();
+      assert.deepEqual([router.current().view, root.text], ['more', 'その他の画面']);
+    });
+    test('一覧に戻って同じ書類を開き直していても、動かさない', async () => {
+      await start('#/review');
+      await sees('D1');
+      await go('review', {}, 'D1');
+      await sees('重複にする');
+      await click('重複にする');
+      router.back();
+      await settle();
+      await go('review', {}, 'D1');
+      net.reply('mark_duplicate', {});
+      await settle();
+      assert.equal(router.current().id, 'D1');
+    });
+    test('一覧の読み直しを待つ間に離れても、引き戻さない', async () => {
+      await start('#/review/D1');
+      await sees('重複にする');
+      delete net.routes['/api/documents?status=review'];
+      await click('重複にする');
+      net.reply('mark_duplicate', {});
+      await until(() => net.waiting.length === 1, '読み直し');
+      await go('more');
+      net.reply('status=review', { items: [doc('D2')] });
+      await settle();
+      assert.equal(router.current().view, 'more');
+    });
+    test('離れた後の失敗は、別の書類に出さず通知で知らせる', async () => {
+      await start('#/review/D1');
+      await sees('重複にする');
+      await click('重複にする');
+      await go('review', {}, 'D2');
+      net.reply('mark_duplicate', {}, 500);
+      await settle();
+      assert.doesNotMatch(root.text, /確定できませんでした/);
+      assert.match(toast()!.text, /確定できませんでした/);
+    });
+  });
+
+  describe('明細', () => {
+    const LIST = (u: string) => u.startsWith('/api/bank_txns?');
+    const serveList = async (next: string | null = null) => {
+      await until(() => net.waiting.some((w) => LIST(w.url)), '明細の通信');
+      for (const w of net.waiting.splice(0)) w.resolve(new Response(JSON.stringify({ items: LIST(w.url) ? [txn('1'), txn('2')] : [], next_cursor: next })));
+      await sees('摘要1');
+    };
+    const saved = { effective: [], tag: 'unset', category: null, tag_source: 'manual' };
+    test('保存の応答を待つ間に離れたら、次の明細を開かない', async () => {
+      await start('#/txns?period=all');
+      await serveList();
+      await go('txns', router.current().intent, '1');
+      await sees('保存して次の未設定へ');
+      await click('保存して次の未設定へ');
+      await go('more');
+      net.reply('/tag', saved);
+      await settle();
+      assert.equal(router.current().view, 'more');
+    });
+    test('待つ間にシートを閉じて別の明細を開いても、閉じたり移ったりしない', async () => {
+      await start('#/txns?period=all');
+      await serveList();
+      await go('txns', router.current().intent, '1');
+      await sees('保存して閉じる');
+      await click('保存して閉じる');
+      router.back();
+      await settle();
+      await go('txns', router.current().intent, '2');
+      net.reply('/tag', saved);
+      await settle();
+      assert.equal(router.current().id, '2');
+    });
+    test('直リンクの明細を探している間に離れたら、引き戻さない', async () => {
+      await start('#/txns/99?period=all');
+      await serveList('next');
+      await until(() => net.waiting.some((w) => w.url.includes('cursor=')), '続きの通信');
+      await go('more');
+      net.reply('cursor=', {}, 503);
+      await settle();
+      assert.deepEqual([router.current().view, toast()], ['more', null]);
+    });
+  });
+
+  describe('税・保険', () => {
+    const dependents = () => root.all('input').find((i) => i.listeners.has('input')); // 扶養の人数
+    test('戻って読み込んでいる間にもう一度離れても、入力は残る', async () => {
+      await start('#/more/tax');
+      await sees('保存して再計算');
+      await type(dependents(), '3');
+      const answer = net.routes[TAX];
+      delete net.routes[TAX];
+      await go('more');
+      assert.equal(toast()?.text, stash.LEFT_TEXT);
+      for (let i = 0; i < 2; i++) {
+        await go('tax');
+        assert.match(root.text, /読み込み中/);
+        assert.equal(stash.hasUnsaved(), true);
+        await go('more');
+      }
+      net.routes[TAX] = answer;
+      await go('tax');
+      await sees('保存して再計算');
+      assert.equal(dependents()?.value, '3');
+      // 「変更を戻す」で消える
+      await click('変更を戻す');
+      await go('more');
+      assert.deepEqual([stash.peekStash('tax'), stash.hasUnsaved()], [null, false]);
+    });
+    test('保存できたら消える。失敗なら残る', async () => {
+      await start('#/more/tax');
+      await sees('保存して再計算');
+      await type(dependents(), '3');
+      await click('保存して再計算');
+      await go('more');
+      net.reply('PUT /api/tax', {}, 500);
+      await settle();
+      assert.ok(stash.peekStash('tax'));
+      await go('tax');
+      await sees('保存して再計算');
+      await click('保存して再計算');
+      await go('more');
+      net.reply('PUT /api/tax', { run: { run_id: 'r', created: 0, updated: 0, deactivated: 0, skipped_pinned: [], warnings: [] } });
+      await settle();
+      assert.deepEqual([stash.peekStash('tax'), toast()], [null, null]);
+    });
+  });
+
+  describe('口座', () => {
+    const name = () => root.all('input').find((i) => i.attrs.get('id') === 'm-newacct-name' || (i as unknown as { id?: string }).id === 'm-newacct-name');
+    test('口座を読み込んでいる間にもう一度離れても、設定と追加の入力が残る', async () => {
+      await start('#/more/accounts');
+      await sees('口座一');
+      await click('口座一');
+      await click('見せない').catch(() => click('なし'));
+      await click('CSV だけの口座を追加');
+      await type(name(), 'PayPay 残高');
+      close();
+      await settle();
+      const answer = net.routes[ACCOUNTS];
+      delete net.routes[ACCOUNTS];
+      for (let i = 0; i < 2; i++) {
+        await start('#/more/accounts');
+        await sees('CSV だけの口座を追加');
+        assert.ok(stash.peekStash('accounts:edit:A1') && stash.peekStash('accounts:new'));
+        close();
+        await settle();
+      }
+      net.waiting.length = 0;
+      net.routes[ACCOUNTS] = answer;
+      await start('#/more/accounts');
+      await sees('口座一');
+      assert.equal(name()?.value, 'PayPay 残高');
+      assert.ok(root.all('button').some((b) => b.text === '変更を戻す' && !b.disabled));
+    });
+    test('「閉じる」は預かって通知し、「編集に戻る」で同じ入力を開く。「変更を戻す」で捨てる', async () => {
+      await start('#/more/accounts');
+      await sees('口座一');
+      await click('CSV だけの口座を追加');
+      await click('閉じる');
+      assert.equal(toast(), null, '何も入れていなければ知らせない');
+      await click('CSV だけの口座を追加');
+      await type(name(), 'PayPay 残高');
+      await click('閉じる');
+      assert.deepEqual([name(), toast()?.text], [undefined, stash.LEFT_TEXT]);
+      toast()!.action!.onClick();
+      await settle();
+      assert.equal(name()?.value, 'PayPay 残高');
+      await click('変更を戻す');
+      assert.deepEqual([name()?.value, stash.hasUnsaved()], ['', false]);
+    });
+    test('別の口座を開いても、前の口座の入力は残る', async () => {
+      await start('#/more/accounts');
+      await sees('口座一');
+      await click('口座一');
+      await click('見せない').catch(() => click('なし'));
+      await click('口座二');
+      assert.ok(stash.peekStash('accounts:edit:A1'));
+      await click('口座一');
+      assert.ok(root.all('button').some((b) => b.text === '変更を戻す' && !b.disabled));
+    });
+  });
+
+  describe('予定', () => {
+    const nameField = () => root.all('input').find((i) => i.listeners.has('input'));
+    test('「閉じる」は対象ごとに預かり、同じ行から再開できる。「変更を戻す」で元の値に戻る', async () => {
+      await start('#/more/schedule');
+      await sees('家賃');
+      await click('家賃');
+      await type(nameField(), '家賃（更新）');
+      await click('閉じる');
+      assert.equal(toast()?.text, stash.LEFT_TEXT);
+      await click('電話');
+      assert.equal(nameField()?.value, '電話');
+      await type(nameField(), '電話（更新）');
+      await click('閉じる');
+      await click('家賃');
+      assert.equal(nameField()?.value, '家賃（更新）');
+      await click('変更を戻す');
+      assert.equal(nameField()?.value, '家賃');
+      assert.deepEqual([stash.peekStash('schedule:item:S1'), stash.peekStash('schedule:item:S2') !== null], [null, true]);
+    });
+    test('「閉じる」で閉じた予定は、画面を開き直しても勝手に開かない。開いたまま離れたら開き直す', async () => {
+      await start('#/more/schedule');
+      await sees('家賃');
+      await click('家賃');
+      await type(nameField(), '家賃（更新）');
+      await click('閉じる');
+      await go('more');
+      await go('schedule');
+      await sees('電話');
+      assert.equal(button('変更を戻す'), undefined);
+      await click('家賃');
+      await go('more');
+      await go('schedule');
+      await sees('変更を戻す');
+      assert.equal(nameField()?.value, '家賃（更新）');
+    });
+    test('保存を待つ間に別の予定を開いたら、保存後もそちらは開いたまま', async () => {
+      await start('#/more/schedule');
+      await sees('家賃');
+      await click('家賃');
+      await type(nameField(), '家賃（更新）');
+      await click('保存');
+      await click('閉じる');
+      await click('電話');
+      net.reply('PATCH /api/scheduled_items/S1', {});
+      await settle();
+      assert.equal(nameField()?.value, '電話');
+      assert.equal(stash.peekStash('schedule:item:S1'), null);
+    });
+  });
+});

@@ -6,7 +6,7 @@ import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { getJson, sendIngest } from './api.ts';
 import { Capture } from './capture/Capture.tsx';
-import { applyChange, emptyDraft, onDay, type Draft } from './capture/draft.ts';
+import { applyChange, emptyDraft, isDirty, onDay, type Draft } from './capture/draft.ts';
 import { todayLocal } from './capture/form.ts';
 import { SentList } from './list/SentList.tsx';
 import { Money } from './money/Money.tsx';
@@ -23,7 +23,7 @@ import { createFlusher, type FlushReport, type QueueItem } from './queue/queue.t
 import { STATUS_URL, warningsOf, type StatusResponse } from './status.ts';
 import { ScreenHead } from './ui/Head.tsx';
 import { setWarnings, showToast } from './ui/notices.ts';
-import { hasUnsaved } from './ui/stash.ts';
+import { blocksLeave, markUnsaved } from './ui/stash.ts';
 import './style.css';
 
 // upcoming は T305 で足す。無いサーバーでは 0 として扱う。
@@ -49,6 +49,8 @@ function App({ router }: { router: Router }) {
   const today = todayLocal(new Date());
   // 撮影の下書き。タブを移っても消えないよう、ここで持つ。
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(today));
+  const drafting = isDirty(draft);
+  useEffect(() => markUnsaved('capture', drafting), [drafting]);
   const flusher = useMemo(() => createFlusher(idbStore, sendIngest), []);
 
   useEffect(() => {
@@ -92,9 +94,9 @@ function App({ router }: { router: Router }) {
     const onVisible = () => {
       if (document.visibilityState === 'visible') void flush();
     };
-    // 予定・口座・税の保存していない入力は、再読み込みやページを閉じると消える。
+    // 予定・口座・税の保存していない入力と、撮影の下書きは、再読み込みやページを閉じると消える。
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (hasUnsaved()) e.preventDefault();
+      if (blocksLeave()) e.preventDefault();
     };
     window.addEventListener('online', flush);
     window.addEventListener('beforeunload', onLeave);
@@ -134,7 +136,7 @@ function App({ router }: { router: Router }) {
             <ScreenHead title={id === undefined ? '確認' : '領収書の確認'} onBack={id === undefined ? undefined : router.back} />
             {id === undefined && <ReviewTabs view={view} counts={reviewCounts} onView={router.tab} />}
             {(view === 'review' || view === 'attention') && (
-              <ReviewList view={view} openId={id} onOpen={(x) => router.go('review', {}, x)} onNext={(x) => router.replace('review', {}, x)} onClose={router.back} onChanged={() => void reloadCounts()} />
+              <ReviewList view={view} openId={id} onOpen={(x) => router.go('review', {}, x)} onNext={(x) => router.replace('review', {}, x)} onClose={router.back} hold={router.hold} onChanged={() => void reloadCounts()} />
             )}
             {view === 'queue' && (items ? <QueueList items={items} today={today} onSave={save} onRemove={remove} onRetry={() => void flush()} /> : <p class="empty">読み込み中…</p>)}
             {view === 'sent' && <SentList reloadKey={sentKey} />}

@@ -63,7 +63,7 @@ export function missingField(f: Fields, today: string): Missing | null {
 // 送信ボタンを押せるか。
 export const canSend = (f: Fields, today: string): boolean => missingField(f, today) === null;
 
-// サーバーの reason を利用者向けの文に直す。知らないものはそのまま出す。
+// サーバーの reason を利用者向けの文に直す。本文の無い応答は http_<status>（queue/queue.ts）。知らない理由は、調べられるよう番号や符号を添える。
 const REASONS: Record<string, string> = {
   network: '通信できません。オンラインに戻ると自動で再送します。',
   unauthenticated: '認証できません。Tailscale の接続を確認してください。',
@@ -84,5 +84,10 @@ const REASONS: Record<string, string> = {
 
 export function reasonText(reason: string | null): string {
   if (reason === null) return '';
-  return REASONS[reason] ?? reason;
+  const known = REASONS[reason];
+  if (known) return known;
+  const status = /^http_(\d+)$/.exec(reason)?.[1];
+  if (status && Number(status) >= 500) return 'サーバーが応答できません。時間をおいて再送してください。';
+  if (status === '429' || status === '408') return 'サーバーが混み合っています。時間をおいて再送してください。';
+  return `サーバーが受け付けませんでした。入力とファイルを確かめて、もう一度送ってください（${status ? `HTTP ${status}` : reason}）。`;
 }

@@ -45,7 +45,7 @@ import {
 } from './model.ts';
 import { Choice } from '../ui/Choice.tsx';
 import { ScreenHead } from '../ui/Head.tsx';
-import { dropStash, takeStash, useStash } from '../ui/stash.ts';
+import { clearStash, peekOpen, peekStash, useStash } from '../ui/stash.ts';
 
 type Row = Account & { status: BankStatus | null };
 const KIND_ICON: Record<string, IconName> = { bank: 'bank', card: 'card', wallet: 'wallet', paypay: 'wallet', cash: 'cash' };
@@ -106,12 +106,17 @@ export function CsvAccountForm({
   onChange,
   onSave,
   onClose,
+  dirty,
+  onReset,
 }: {
   draft: NewCsvAccount;
   busy: boolean;
   onChange: (d: NewCsvAccount) => void;
   onSave: () => void;
+  // 変えていれば預かって閉じる
   onClose: () => void;
+  dirty?: boolean;
+  onReset?: () => void;
 }) {
   return (
     <section class="m-card m-gap12" aria-labelledby="m-newacct-h">
@@ -131,9 +136,12 @@ export function CsvAccountForm({
           追加
         </button>
         <button type="button" class="btn" onClick={onClose}>
-          やめる
+          閉じる
         </button>
       </div>
+      <button type="button" class="btn" disabled={busy || !dirty} onClick={onReset}>
+        変更を戻す
+      </button>
     </section>
   );
 }
@@ -193,6 +201,7 @@ export function AccountCard({
   onOpen,
   onDraft,
   onSave,
+  onReset,
   onImport,
 }: {
   a: Row;
@@ -208,6 +217,7 @@ export function AccountCard({
   onOpen: (open: boolean) => void;
   onDraft: (d: AccountDraft) => void;
   onSave: () => void;
+  onReset?: () => void;
   onImport: (f: File) => void;
 }) {
   const s = a.status;
@@ -298,6 +308,9 @@ export function AccountCard({
               閉じる
             </button>
           </div>
+          <button type="button" class="btn" disabled={busy || !dirty} onClick={onReset}>
+            変更を戻す
+          </button>
         </div>
       )}
     </article>
@@ -317,6 +330,7 @@ export function AccountsView({
   onOpen,
   onDraft,
   onSave,
+  onReset,
   onImport,
 }: {
   rows: Row[];
@@ -329,6 +343,7 @@ export function AccountsView({
   onOpen: (a: Account, open: boolean) => void;
   onDraft: (a: Account, d: AccountDraft) => void;
   onSave: (a: Account, d: AccountDraft) => void;
+  onReset?: (a: Account) => void;
   onImport: (a: Account, f: File) => void;
 }) {
   // 引落元が未設定のカードを先に。
@@ -351,6 +366,7 @@ export function AccountsView({
             onOpen={(o) => onOpen(a, o)}
             onDraft={(d) => onDraft(a, d)}
             onSave={() => onSave(a, mine?.draft ?? accountDraft(a))}
+            onReset={() => onReset?.(a)}
             onImport={(f) => onImport(a, f)}
           />
         );
@@ -366,7 +382,9 @@ export function accountsText(s: LoadState): string {
   return '口座はまだありません。上の「今すぐ同期」か、下の「CSV だけの口座を追加」から取り込んでください。';
 }
 
-const STASH = 'accounts';
+const EDIT = 'accounts:edit:'; // + 口座の id
+const NEW = 'accounts:new';
+const NEW_CSV: NewCsvAccount = { name: '', kind: 'paypay' };
 
 export function Accounts({
   today,
@@ -387,25 +405,29 @@ export function Accounts({
   onBack: () => void;
 }) {
   const [status, setStatus] = useState<BankStatus[]>([]);
-  const [kept] = useState(() => takeStash<{ edit: Edit | null; adding: NewCsvAccount | null }>(STASH));
-  const [edit, setEdit] = useState<Edit | null>(kept?.edit ?? null);
+  const [edit, setEdit] = useState<Edit | null>(() => peekOpen<Edit>(EDIT));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [csv, setCsv] = useState<Record<string, CsvOutcome>>({});
-  const [adding, setAdding] = useState<NewCsvAccount | null>(kept?.adding ?? null);
+  const [adding, setAdding] = useState<NewCsvAccount | null>(() => peekOpen<NewCsvAccount>(NEW));
 
-  const dirty = (() => {
-    if (adding && adding.name.trim() !== '') return true;
-    const a = edit ? accounts.find((x) => x.id === edit.id) : null;
-    return a && edit ? Object.keys(accountPatch(a, edit.draft)).length > 0 : false;
-  })();
-  useStash(STASH, dirty ? { edit, adding } : null, onReturn);
+  // 口座を読み終えるまでは比べられないので、預かっていた入力を変更ありとして持ち続ける。
+  const editing = edit && accounts.find((x) => x.id === edit.id);
+  const editDirty = edit !== null && (!editing || Object.keys(accountPatch(editing, edit.draft)).length > 0);
+  const shelveEdit = useStash(edit && EDIT + edit.id, editDirty ? edit : null, onReturn);
+  const addDirty = adding !== null && (adding.name !== NEW_CSV.name || adding.kind !== NEW_CSV.kind);
+  const shelveNew = useStash(adding && NEW, addDirty ? adding : null, onReturn);
+  // 編集中の口座を替える・閉じる（null）。変えていれば預かる。
+  const switchEdit = (next: Edit | null) => {
+    shelveEdit(switchEdit);
+    setEdit(next);
+  };
 
   // focus の口座（ホームの「引落元を設定」）: 引落元が未設定のカードは警告のカードのまま、それ以外は設定を開く。
   useEffect(() => {
     const a = accounts.find((x) => x.id === focus);
-    if (a && !needsSettlement(a)) setEdit((e) => e ?? { id: a.id, draft: accountDraft(a), open: true });
+    if (a && !needsSettlement(a)) setEdit((e) => e ?? { ...(peekStash<Edit>(EDIT + a.id) ?? { id: a.id, draft: accountDraft(a) }), open: true });
     if (focus) requestAnimationFrame(() => document.getElementById(`m-a-${focus}-name`)?.scrollIntoView({ block: 'center' }));
   }, [focus, accounts.length]);
 
@@ -443,9 +465,9 @@ export function Accounts({
       setMsg(failText(r.status, r.body));
       return;
     }
-    dropStash(STASH);
+    clearStash(EDIT + a.id);
     setMsg(`「${a.name}」を保存しました。`);
-    setEdit(null);
+    setEdit((e) => (e?.id === a.id ? null : e));
     await Promise.all([onChanged(), loadStatus()]);
   };
 
@@ -475,7 +497,7 @@ export function Accounts({
       setMsg(failText(r.status, r.body));
       return;
     }
-    dropStash(STASH);
+    clearStash(NEW);
     setMsg(`「${d.name.trim()}」を追加しました。`);
     setAdding(null);
     await Promise.all([onChanged(), loadStatus()]);
@@ -512,15 +534,37 @@ export function Accounts({
           edit={edit}
           busy={busy}
           csv={csv}
-          onOpen={(a, open) => setEdit(open ? { id: a.id, draft: edit?.id === a.id ? edit.draft : accountDraft(a), open: true } : null)}
-          onDraft={(a, d) => setEdit({ id: a.id, draft: d, open: edit?.id === a.id ? edit.open : false })}
+          onOpen={(a, open) => {
+            if (!open) switchEdit(null);
+            else if (edit?.id === a.id) setEdit({ ...edit, open });
+            else switchEdit({ ...(peekStash<Edit>(EDIT + a.id) ?? { id: a.id, draft: accountDraft(a) }), open });
+          }}
+          onDraft={(a, d) => (edit?.id === a.id ? setEdit({ ...edit, draft: d }) : switchEdit({ id: a.id, draft: d, open: false }))}
           onSave={(a, d) => void save(a, d)}
+          onReset={(a) => {
+            clearStash(EDIT + a.id);
+            setEdit({ id: a.id, draft: accountDraft(a), open: true });
+          }}
           onImport={(a, f) => void importCsv(a, f)}
         />
         {adding ? (
-          <CsvAccountForm draft={adding} busy={busy} onChange={setAdding} onSave={() => void addAccount(adding)} onClose={() => setAdding(null)} />
+          <CsvAccountForm
+            draft={adding}
+            busy={busy}
+            onChange={setAdding}
+            onSave={() => void addAccount(adding)}
+            onClose={() => {
+              shelveNew(setAdding);
+              setAdding(null);
+            }}
+            dirty={addDirty}
+            onReset={() => {
+              clearStash(NEW);
+              setAdding(NEW_CSV);
+            }}
+          />
         ) : (
-          <button type="button" class="m-link m-link-center" onClick={() => setAdding({ name: '', kind: 'paypay' })}>
+          <button type="button" class="m-link m-link-center" onClick={() => setAdding(peekStash<NewCsvAccount>(NEW) ?? NEW_CSV)}>
             CSV だけの口座を追加
           </button>
         )}

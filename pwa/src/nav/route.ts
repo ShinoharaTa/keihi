@@ -49,9 +49,9 @@ export const TITLES: Record<View, string> = {
   schedule: '予定',
   accounts: '口座',
   mail: 'メール',
-  tax: '税・保険の見積もり',
+  tax: '税・保険',
   tax_sim: '税の試算',
-  categories: 'カテゴリの管理',
+  categories: 'カテゴリ管理',
 };
 
 export const REVIEW_VIEWS: readonly ReviewView[] = ['review', 'attention', 'queue', 'sent'];

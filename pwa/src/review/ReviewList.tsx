@@ -8,6 +8,7 @@ import type { DecisionAction } from './catalog.ts';
 import { ACTION_LABELS, ATTENTION_URL, reasonText, remoteMessages, resolveMessage, resolveUrl, type AttentionAction, type AttentionItem } from './attention.ts';
 import { DocLines, type DocSummary } from '../list/DocLines.tsx';
 import { ReviewCard } from './ReviewCard.tsx';
+import { showToast } from '../ui/notices.ts';
 import { daysLeftText, ENDPOINTS, errorText, isUrgent, readFailText, requestBody, type CardResponse, type Values } from './model.ts';
 
 export type ListItem = DocSummary & { id: string; status: string; deadline_on: string; days_left: number; needs_attention_reason: string | null };
@@ -19,10 +20,12 @@ type Props = {
   onOpen: (id: string) => void;
   onNext: (id: string) => void;
   onClose: () => void;
+  // 今の画面にまだいるかを確かめる関数を作る（nav/router.ts）
+  hold: () => () => boolean;
   onChanged: () => void;
 };
 
-export function ReviewList({ view, openId, onOpen, onNext, onClose, onChanged }: Props) {
+export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChanged }: Props) {
   const [items, setItems] = useState<Loaded<ListItem>>('loading');
   const [attention, setAttention] = useState<Loaded<AttentionItem>>('loading');
   const [card, setCard] = useState<CardResponse | null>(null);
@@ -65,6 +68,7 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, onChanged }:
 
   const decide = async (action: DecisionAction, draft: Values, integrityChecked?: boolean) => {
     if (!card) return;
+    const here = hold();
     setBusy(true);
     const id = card.dataModel.document_id;
     const r = await postJson(`/api/documents/${encodeURIComponent(id)}/${ENDPOINTS[action]}`, requestBody(card.card_id, card.dataModel, draft, integrityChecked));
@@ -72,20 +76,23 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, onChanged }:
     if (r.status === 200) {
       onChanged();
       const next = (await load()).find((x) => x.id !== id);
-      if (opening.current !== id) return; // 待っている間に利用者が離れた
+      if (!here()) return; // 待っている間に利用者が離れた（同じ書類を開き直していても動かさない）
       if (next) onNext(next.id);
       else onClose();
       return;
     }
-    setMsg(errorText(r.status, r.body));
+    const text = errorText(r.status, r.body);
+    if (!here()) return showToast(text);
+    setMsg(text);
     if (r.status === 409) await open(id);
   };
 
   const resolve = async (documentId: string, action: AttentionAction) => {
+    const here = hold();
     setBusy(true);
     const r = await postJson(resolveUrl(documentId), { action });
     setBusy(false);
-    setMsg(resolveMessage(action, r.status));
+    (here() ? setMsg : showToast)(resolveMessage(action, r.status));
     onChanged();
     await load();
   };

@@ -3,7 +3,7 @@
 // タグの絞り込み・スマホのクロス表の列・選んだ所（ドリルダウン）。口座の絞り込みは月次集計に口座の引数が無いので出さない。
 // 月次集計は GET /api/summary/monthly?from&to を 1 回（推移の 12 本分。最大 36 か月 = API の上限）。期間の種類か基準を変えたら読み直し、
 // 向き・タグは読んだ分から作り直す。ドリルダウンは GET /api/bank_txns（excluded=0）の最初の 1 ページ +「もっと見る」。応答は連番で古いものを捨てる。
-// 「カテゴリの管理」（onCategories）は Categories.tsx の画面へ。同じチャンクに置くためここから出す（Money が動的 import する）。
+// 「カテゴリ管理」（onCategories）は Categories.tsx の画面へ。同じチャンクに置くためここから出す（Money が動的 import する）。
 // 「明細で開く」は明細の画面へ同じ期間・カテゴリ・タグ・向きで移る（Money の go('txns', {filter})）。
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../api.ts';

@@ -26,7 +26,7 @@ export const MORE_GROUPS: readonly { title: string; rows: readonly Row[] }[] = [
     ],
   },
   {
-    title: '税と保険',
+    title: '税・保険',
     rows: [
       { view: 'tax', sub: '申告と控除の設定' },
       { view: 'tax_sim', sub: '売上と経費から負担額を計算' },

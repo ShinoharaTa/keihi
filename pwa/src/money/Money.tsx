@@ -10,11 +10,20 @@ import { getJson } from '../api.ts';
 import type { Entry, Router } from '../nav/router.ts';
 import { TITLES, type MoneyView, type View } from '../nav/route.ts';
 import { ScreenHead } from '../ui/Head.tsx';
+import { reloadPage } from '../ui/stash.ts';
 import type { Account, Categories, LoadState } from './model.ts';
 
 // 別チャンクの画面を読んでいる間・読めなかったときの表示。label は画面の名前。
-export function Pending({ label, failed }: { label: string; failed: boolean }) {
-  return <p class="m-empty">{failed ? `${label}の画面を読めませんでした。電波の良い所で開き直してください。` : '読み込み中…'}</p>;
+export function Pending({ label, failed, onReload }: { label: string; failed: boolean; onReload?: () => void }) {
+  if (!failed) return <p class="m-empty">読み込み中…</p>;
+  return (
+    <div class="m-empty" role="alert">
+      <p>{label}の画面を読み込めませんでした。再読み込みしてください。</p>
+      <button type="button" class="btn" onClick={onReload}>
+        再読み込み
+      </button>
+    </div>
+  );
 }
 
 // 初めて開いたときに読む画面。読めなければ、開き直したときにもう一度読む。
@@ -41,7 +50,7 @@ function lazy<P extends object>(view: MoneyView, load: () => Promise<ComponentTy
     return (
       <>
         <ScreenHead title={TITLES[view]} onBack={(props as { onBack?: () => void }).onBack} />
-        <Pending label={TITLES[view]} failed={failed} />
+        <Pending label={TITLES[view]} failed={failed} onReload={reloadPage} />
       </>
     );
   };
@@ -103,6 +112,7 @@ export function Money({ today, entry, router }: { today: string; entry: Entry & 
           onFilter={(filter) => go('txns', { filter })}
           onOpen={(x, next) => (next ? router.replace : go)('txns', intent, x)}
           onClose={(gone) => (gone ? router.replace('txns', intent) : back())}
+          hold={router.hold}
           onBack={entry.fromLink ? back : undefined}
           onCapture={open('capture')}
           onCatsChanged={loadCats}

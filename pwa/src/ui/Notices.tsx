@@ -17,7 +17,7 @@ export function WarningBand({ warnings, open, onToggle }: { warnings: readonly W
         </button>
       )}
       {open && rest.length > 0 && (
-        <ul id="notice-rest">
+        <ul id="notice-rest" tabIndex={0} aria-label="ほかの警告">
           {rest.map((w) => (
             <li key={w.id}>{w.text}</li>
           ))}

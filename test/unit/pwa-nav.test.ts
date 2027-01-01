@@ -6,68 +6,15 @@ import { h } from 'preact';
 import type { ViteDevServer } from 'vite';
 import { missingField, emptyFields } from '../../pwa/src/capture/form.ts';
 import { formatRoute, parentOf, parseRoute, PATHS, tabOf, TITLES, type Route, type View } from '../../pwa/src/nav/route.ts';
-import { createRouter, type Win } from '../../pwa/src/nav/router.ts';
+import { createRouter } from '../../pwa/src/nav/router.ts';
 import { shareNotice } from '../../pwa/src/nav/share.ts';
 import { dismissToast, noticeState, setWarnings, showToast, splitWarnings, TOAST_MS } from '../../pwa/src/ui/notices.ts';
-import { dropStash, hasUnsaved, keepStash, LEFT_TEXT, takeStash } from '../../pwa/src/ui/stash.ts';
+import { blocksLeave, clearStash, hasUnsaved, keepStash, LEFT_TEXT, markUnsaved, peekOpen, peekStash } from '../../pwa/src/ui/stash.ts';
 import { warningsOf } from '../../pwa/src/status.ts';
+import { fakeWin } from './pwa-dom-helpers.ts';
 import { renderHtml, startSsr } from './pwa-ssr-helpers.ts';
 
 const noop = () => {};
-
-// ブラウザの履歴のまね。戻る・進むで popstate（と hashchange）を呼ぶ。
-function fakeWin(hash = '', keep?: { url: string; state: unknown }[]) {
-  const stack = keep ?? [{ url: `/${hash}`, state: null as unknown }];
-  let i = stack.length - 1;
-  const on = new Map<string, Set<() => void>>();
-  const fire = (t: string) => on.get(t)?.forEach((f) => f());
-  const pop = (d: number) => {
-    if (!stack[i + d]) return;
-    i += d;
-    fire('popstate');
-    fire('hashchange');
-  };
-  const win = {
-    location: {
-      get hash() {
-        const u = stack[i]!.url;
-        return u.includes('#') ? u.slice(u.indexOf('#')) : '';
-      },
-    },
-    history: {
-      get state() {
-        return stack[i]!.state;
-      },
-      pushState: (state: unknown, _t: string, url: string) => {
-        stack.splice(i + 1);
-        stack.push({ url, state: structuredClone(state) });
-        i++;
-      },
-      replaceState: (state: unknown, _t: string, url: string) => {
-        stack[i] = { url, state: structuredClone(state) };
-      },
-      back: () => pop(-1),
-      scrollRestoration: 'auto' as ScrollRestoration,
-    },
-    scrollY: 0,
-    addEventListener: (t: string, f: () => void) => void (on.get(t) ?? on.set(t, new Set()).get(t)!).add(f),
-    removeEventListener: (t: string, f: () => void) => void on.get(t)?.delete(f),
-  };
-  return {
-    win: win as Win & { scrollY: number },
-    stack,
-    url: () => stack[i]!.url,
-    forward: () => pop(1),
-    // アドレス欄でハッシュを書き換える
-    type: (hash: string) => {
-      stack.splice(i + 1);
-      stack.push({ url: `/${hash}`, state: null });
-      i++;
-      fire('popstate');
-      fire('hashchange');
-    },
-  };
-}
 
 describe('URL の対応', () => {
   test('docs/DESIGN.md「移行先」の表にあるハッシュ URL を全部開ける', () => {
@@ -134,6 +81,52 @@ describe('履歴', () => {
     assert.equal(f.url(), '/#/txns?period=all');
     again.back();
     assert.deepEqual([again.current().view, again.current().y], ['home', 120]);
+  });
+  test('再読み込みやアプリの切り替えの前に、今の位置を残す', () => {
+    for (const how of ['pagehide', 'visibilitychange']) {
+      const f = fakeWin('#/txns?period=all');
+      const r = createRouter(f.win);
+      f.win.scrollY = 640;
+      f.fire(how);
+      r.stop();
+      const again = createRouter(fakeWin('', f.stack).win).current();
+      assert.deepEqual([again.view, again.y, again.intent], ['txns', 640, { filter: { period: 'all' } }], how);
+      f.win.scrollY = 10;
+      f.fire(how);
+      assert.equal((f.stack[0]!.state as { y: number }).y, 640, '止めた後は書かない');
+    }
+  });
+  test('スクロールが止まるたびに位置を残す（離れる途中に書けないブラウザのため）', () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const f = fakeWin('#/txns');
+      const r = createRouter(f.win);
+      f.win.scrollY = 300;
+      f.fire('scroll');
+      f.win.scrollY = 700;
+      f.fire('scroll');
+      assert.equal((f.stack[0]!.state as { y?: number }).y, undefined, '動いている間は書かない');
+      mock.timers.tick(150);
+      assert.equal((f.stack[0]!.state as { y?: number }).y, 700);
+      r.remember({ filter: { period: 'all' } });
+      assert.equal((f.stack[0]!.state as { y?: number }).y, 700, '条件だけ変えても位置は残る');
+      r.stop();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+  test('hold: 移動・戻る・同じ画面の開き直しの後は false。条件を覚えるだけなら true のまま', () => {
+    const r = createRouter(fakeWin('#/review').win);
+    const a = r.hold();
+    r.remember({ month: '2026-10' });
+    assert.equal(a(), true);
+    r.go('review', {}, 'A');
+    assert.equal(a(), false);
+    const b = r.hold();
+    r.back();
+    assert.equal(b(), false);
+    r.go('review', {}, 'A');
+    assert.equal(b(), false, '同じ書類を開き直しても、前の操作の続きにはしない');
   });
   test('詳細は 1 回の「戻る」で一覧へ。次の行は置き換え、一覧のスクロール位置を返す', () => {
     const f = fakeWin('#/review');
@@ -223,18 +216,34 @@ describe('通知と退避', () => {
       mock.timers.reset();
     }
   });
-  test('離れた画面の入力は 1 回だけ受け取れる。後から保存できたら通知ごと片付ける', () => {
+  test('離れた画面の入力は読んでも消えない。保存か「変更を戻す」でだけ、通知ごと片付ける', () => {
     keepStash('tax', { a: 1 }, noop);
     assert.equal(noticeState().toast?.text, LEFT_TEXT);
-    assert.equal(hasUnsaved(), true);
-    assert.deepEqual(takeStash('tax'), { a: 1 });
-    assert.equal(takeStash('tax'), null);
-    keepStash('tax', { a: 2 }, noop);
-    dropStash('schedule');
-    assert.ok(noticeState().toast, '別の画面の通知は消さない');
-    dropStash('tax');
-    assert.deepEqual([noticeState().toast, hasUnsaved()], [null, false]);
+    assert.deepEqual(peekStash('tax'), { a: 1 });
+    assert.deepEqual(peekStash('tax'), { a: 1 }, '2 回目も読める');
+    clearStash('schedule:new');
+    assert.ok(noticeState().toast, '別の対象の通知は消さない');
+    clearStash('tax');
+    assert.deepEqual([noticeState().toast, hasUnsaved(), peekStash('tax')], [null, false, null]);
+  });
+  test('対象ごとに預かる。「閉じる」で閉じた分は自動では開かず、「編集に戻る」を押すと開く', () => {
+    let back = 0;
+    keepStash('schedule:item:1', 'A', () => back++, false);
+    const toast = noticeState().toast;
+    keepStash('tax', 'T', noop);
+    assert.equal(peekOpen('schedule:'), null);
+    toast?.action?.onClick();
+    assert.deepEqual([back, peekOpen('schedule:')], [1, 'A']);
+    keepStash('schedule:new', 'B', noop);
+    assert.deepEqual([peekOpen('schedule:'), peekStash('schedule:item:1')], ['B', 'A']);
+    for (const k of ['schedule:item:1', 'schedule:new', 'tax']) clearStash(k);
     dismissToast();
+  });
+  test('撮影の下書きも、ページを離れる前の確認の対象', () => {
+    markUnsaved('capture', true);
+    assert.equal(blocksLeave(), true);
+    markUnsaved('capture', false);
+    assert.equal(blocksLeave(), false);
   });
   test('主ボタンの案内は不足を上から 1 つずつ', () => {
     const f = emptyFields('2026-12-18', 'pwa');

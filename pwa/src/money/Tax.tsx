@@ -42,7 +42,7 @@ import {
 } from './model.ts';
 import { Choice } from '../ui/Choice.tsx';
 import { ScreenHead } from '../ui/Head.tsx';
-import { dropStash, takeStash, useStash } from '../ui/stash.ts';
+import { clearStash, peekStash, useStash } from '../ui/stash.ts';
 
 export function TaxCard({
   tax,
@@ -146,7 +146,7 @@ export function TaxForm({
         </fieldset>
         <fieldset class="m-fs m-fs-sm">
           <legend>消費税の方式（年ごとの指定が無い年）</legend>
-          <Choice label="消費税の方式" cols={4} options={CONSUMPTION_MODES.map((c) => ({ value: c, label: CONSUMPTION_LABELS[c] }))} value={draft.consumption_mode} onChange={(c) => set('consumption_mode', c)} />
+          <Choice label="消費税の方式" cols={2} options={CONSUMPTION_MODES.map((c) => ({ value: c, label: CONSUMPTION_LABELS[c] }))} value={draft.consumption_mode} onChange={(c) => set('consumption_mode', c)} />
           {draft.consumption_mode === 'unset' && <span class="m-sub">未設定</span>}
           {draft.consumption_mode === 'unset' && <span class="m-sub">2 割特例は 2026 年分まで、2027・2028 年分は 3 割特例です。2029 年分からは簡易課税か本則を選んでください。</span>}
         </fieldset>
@@ -293,7 +293,7 @@ export function Tax({
   onSim: () => void;
 }) {
   const [data, setData] = useState<TaxProfileResponse | null>(null);
-  const [kept] = useState(() => takeStash<{ draft: TaxProfileDraft; years: TaxYearDraft[] }>(STASH));
+  const [kept] = useState(() => peekStash<{ draft: TaxProfileDraft; years: TaxYearDraft[] }>(STASH));
   const [draft, setDraft] = useState<TaxProfileDraft>(() => kept?.draft ?? taxProfileDraft(null));
   const [years, setYears] = useState<TaxYearDraft[]>(kept?.years ?? []);
   const [busy, setBusy] = useState(false);
@@ -327,7 +327,8 @@ export function Tax({
     (data.profile === null
       ? JSON.stringify(draft) !== JSON.stringify(taxProfileDraft(null)) || JSON.stringify(years) !== JSON.stringify(taxYearDrafts(data.years, today))
       : body !== null);
-  useStash(STASH, dirty ? { draft, years } : null, onReturn);
+  // 読み終えるまでは比べられないので、預かっていた入力を変更ありとして持ち続ける。
+  useStash(STASH, data === null ? kept : dirty ? { draft, years } : null, onReturn);
 
   const save = async () => {
     if (typeof body === 'string') return;
@@ -343,7 +344,7 @@ export function Tax({
       setBusy(false);
       return;
     }
-    dropStash(STASH);
+    clearStash(STASH);
     setMsg(runText((r.body as { run: RunSummary }).run, '保存しました。'));
     await load(true);
     setBusy(false);
@@ -351,7 +352,7 @@ export function Tax({
 
   return (
     <>
-      <ScreenHead title="税・保険の見積もり" sub="概算（±1〜2 割）" onBack={onBack}>
+      <ScreenHead title="税・保険" sub="概算（±1〜2割）" onBack={onBack}>
         <button type="button" class="btn" onClick={onSim}>
           試算
         </button>
@@ -375,6 +376,7 @@ export function Tax({
             onYears={setYears}
             onSave={() => void save()}
             onReset={() => {
+              clearStash(STASH);
               setDraft(taxProfileDraft(data.profile));
               setYears(taxYearDrafts(data.years, today));
             }}

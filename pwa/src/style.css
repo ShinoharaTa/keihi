@@ -344,6 +344,15 @@ button:disabled {
 .review-tabs {
   padding: 4px 16px 0;
 }
+/* 確認の区分は 4 文字が並び、狭い画面では角の ✓ が文字に重なる。件数の前に置く */
+.review-tabs > [aria-current='page']::before {
+  content: none;
+}
+.review-tabs > [aria-current='page'] .seg-count::before {
+  content: '✓ ' / '';
+  color: var(--green);
+  font-weight: 700;
+}
 
 /* 印は手を打つ必要があるものだけ（済んだ状態は平文の .sub） */
 .badge,
@@ -382,8 +391,12 @@ button:disabled {
   padding: 8px 0;
   overflow-wrap: anywhere;
 }
+/* 開いても画面を塞がないよう高さに上限を置き、中だけスクロールする */
 .notice ul {
   flex: 1 1 100%;
+  max-height: min(30dvh, 200px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0 8px 0 0;
   padding: 0 0 8px;
   list-style: none;
@@ -439,6 +452,9 @@ button:disabled {
   padding: 32px 16px;
   color: var(--ink2);
   text-align: center;
+}
+.m-empty > .btn {
+  margin-top: 16px;
 }
 
 /* 主なナビゲーション（nav/Nav.tsx）。900px 未満は下タブ、900px 以上は左の縦ナビ（1160px 未満はアイコンの下にラベル）。 */

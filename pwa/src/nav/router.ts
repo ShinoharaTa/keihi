@@ -1,7 +1,7 @@
 // ハッシュ URL とブラウザの履歴（docs/DESIGN.md「画面と履歴」）。
 // - タブ・絞り込み・詳細を開くのは push、連続処理の次の行は replace。端末の「戻る」は popstate で履歴を足さずに復元する。
 // - history.state に通し番号（idx）・キー・intent を置く。再読み込みしても同じ画面と条件に戻る。idx が 0 なら前の画面は無い（直リンク）。
-// - スクロール位置は履歴ごとに覚え（次へ進むときは history.state にも。再読み込みの後も戻せる）、戻ったときに entry.y で返す。
+// - スクロール位置は履歴ごとに覚え（history.state にも。再読み込みの後も戻せる）、戻ったときに entry.y で返す。
 import { formatRoute, parentOf, parseRoute, type Intent, type Route, type View } from './route.ts';
 
 // fromLink は、ほかの画面の行から開いたとき（タブで来たのではない）。
@@ -18,19 +18,24 @@ export type Router = {
   back: () => void;
   // 今の画面の条件だけを書き直す（描き直さない。再読み込みと「戻る」で同じ月などに戻すため）。
   remember: (intent: Intent) => void;
+  // 今の画面・履歴を覚え、まだそこにいるかを返す関数を作る。遅れて届いた応答で、離れた後に画面を移さないため。
+  hold: () => () => boolean;
   stop: () => void;
 };
+type WinEvent = 'popstate' | 'hashchange' | 'pagehide' | 'visibilitychange' | 'scroll';
 // テストで差し替えられるよう、window のうち使う所だけを型にする。
 export type Win = {
   location: { hash: string };
   history: Pick<History, 'state' | 'pushState' | 'replaceState' | 'back'> & { scrollRestoration?: ScrollRestoration };
   scrollY: number;
-  addEventListener: (type: 'popstate' | 'hashchange', fn: () => void) => void;
-  removeEventListener: (type: 'popstate' | 'hashchange', fn: () => void) => void;
+  addEventListener: (type: WinEvent, fn: () => void) => void;
+  removeEventListener: (type: WinEvent, fn: () => void) => void;
 };
 
 const isState = (s: unknown): s is State => typeof s === 'object' && s !== null && (s as State).keihi === 1;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+const SCROLL_SAVE_MS = 150;
 
 export function createRouter(win: Win, start?: Route): Router {
   const listeners = new Set<(e: Entry) => void>();
@@ -56,6 +61,7 @@ export function createRouter(win: Win, start?: Route): Router {
     return e;
   };
 
+  let moves = 0; // 移動の回数（hold 用）
   let cur: Entry;
   if (start) {
     cur = { ...start, idx: 0, key: ++keys, y: 0, fromLink: false };
@@ -64,6 +70,7 @@ export function createRouter(win: Win, start?: Route): Router {
 
   const emit = (e: Entry) => {
     cur = e;
+    moves++;
     for (const fn of listeners) fn(e);
   };
   // 明細の詳細（シート）は一覧の上に重なるので、開いても一覧の位置を動かさない。
@@ -73,7 +80,7 @@ export function createRouter(win: Win, start?: Route): Router {
     scrolls.set(cur.key, win.scrollY);
     if (how === 'pushState') write('replaceState', cur, cur.idx, cur.key, cur.fromLink, win.scrollY);
     const e: Entry = { ...r, idx: how === 'pushState' ? cur.idx + 1 : cur.idx, key: ++keys, y, fromLink };
-    write(how, r, e.idx, e.key, fromLink);
+    write(how, r, e.idx, e.key, fromLink, y);
     emit(e);
   };
   const open = (r: Route, fromLink: boolean) => {
@@ -89,6 +96,19 @@ export function createRouter(win: Win, start?: Route): Router {
     scrolls.set(cur.key, win.scrollY);
     emit(read(cur.idx));
   };
+  // 今の位置を残す。ページを離れる途中の replaceState は捨てられることがある（Chromium の再読み込み）ので、スクロールが止まるたびにも書く。
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onScroll = () => {
+    clearTimeout(timer);
+    timer = setTimeout(onHide, SCROLL_SAVE_MS);
+  };
+  const onHide = () => {
+    const st = win.history.state as unknown;
+    if (isState(st) && st.key === cur.key) write('replaceState', cur, cur.idx, cur.key, cur.fromLink, win.scrollY);
+  };
+  win.addEventListener('scroll', onScroll);
+  win.addEventListener('pagehide', onHide);
+  win.addEventListener('visibilitychange', onHide);
   win.addEventListener('popstate', onPop);
   win.addEventListener('hashchange', onPop);
 
@@ -102,15 +122,24 @@ export function createRouter(win: Win, start?: Route): Router {
     go: (view, intent = {}, id) => open({ view, intent, id }, view === cur.view ? cur.fromLink : true),
     replace: (view, intent = {}, id) => move('replaceState', { view, intent, id }, cur.fromLink),
     back: () => {
+      moves++; // popstate が届く前から離れたとみなす
       if (cur.idx > 0) win.history.back();
       else move('replaceState', parentOf(cur), false);
     },
     remember: (intent) => {
       if (same(intent, cur.intent)) return;
       cur = { ...cur, intent };
-      write('replaceState', cur, cur.idx, cur.key, cur.fromLink);
+      write('replaceState', cur, cur.idx, cur.key, cur.fromLink, win.scrollY);
+    },
+    hold: () => {
+      const at = moves;
+      return () => moves === at;
     },
     stop: () => {
+      clearTimeout(timer);
+      win.removeEventListener('scroll', onScroll);
+      win.removeEventListener('pagehide', onHide);
+      win.removeEventListener('visibilitychange', onHide);
       win.removeEventListener('popstate', onPop);
       win.removeEventListener('hashchange', onPop);
     },

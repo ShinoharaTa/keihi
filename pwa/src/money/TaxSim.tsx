@@ -266,7 +266,7 @@ export function TaxSim({ today, onBack }: { today: string; onBack: () => void })
 
   return (
     <>
-      <ScreenHead title="税の試算" sub="1 年分の概算" onBack={onBack} />
+      <ScreenHead title="税の試算" sub="1年分の概算" onBack={onBack} />
       <div class="m-main">
         {msg && (
           <p class="m-msg" role="status">

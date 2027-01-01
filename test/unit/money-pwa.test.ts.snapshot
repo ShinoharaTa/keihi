@@ -147,6 +147,7 @@ exports[`SSR スナップショット > 予定: 提案・12 か月の山・台�
   "<div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\" disabled>保存</button>",
   "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "</section>",
   "<section class=\\"m-card m-form\\" aria-labelledby=\\"m-item-form\\"><h2 id=\\"m-item-form\\" class=\\"m-h2\\">「国民健康保険」を編集</h2><div class=\\"seg seg-2\\" role=\\"radiogroup\\" aria-label=\\"収支\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"true\\" tabIndex=\\"0\\">支出</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">収入</button>",
@@ -166,6 +167,7 @@ exports[`SSR スナップショット > 予定: 提案・12 か月の山・台�
   "<div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\">保存</button>",
   "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "<button type=\\"button\\" class=\\"btn btn-warn\\">停止する</button>",
   "</section>"
 ]
@@ -174,7 +176,9 @@ exports[`SSR スナップショット > 予定: 提案・12 か月の山・台�
 exports[`SSR スナップショット > 別チャンクの画面を読んでいる間・読めなかったとき 1`] = `
 [
   "<p class=\\"m-empty\\">読み込み中…</p>",
-  "<p class=\\"m-empty\\">経費の画面を読めませんでした。電波の良い所で開き直してください。</p>"
+  "<div class=\\"m-empty\\" role=\\"alert\\"><p>経費の画面を読み込めませんでした。再読み込みしてください。</p>",
+  "<button type=\\"button\\" class=\\"btn\\">再読み込み</button>",
+  "</div>"
 ]
 `;
 
@@ -205,6 +209,7 @@ exports[`SSR スナップショット > 口座: 引落元が未設定のカー�
   "<div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\" disabled>保存</button>",
   "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "</div>",
   "</article><article class=\\"m-acct\\" aria-labelledby=\\"m-a-W1-name\\"><button type=\\"button\\" class=\\"m-acct-head\\" aria-expanded=\\"false\\"><span class=\\"m-acct-icon\\"><svg aria-hidden=\\"true\\" width=\\"20\\" height=\\"20\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><path d=\\"M4 7h14a2 2 0 0 1 2 2v9H4z\\"></path><path d=\\"M4 7l11-3v3\\"></path><path d=\\"M16 13h2\\"></path></svg></span><span class=\\"m-acct-text\\"><b id=\\"m-a-W1-name\\">PayPay</b><span class=\\"m-sub\\">PayPay · CSV · 最後の取り込み 10/31</span></span><span class=\\"m-acct-bal\\">3,000<br><span class=\\"m-sub\\">10/20 時点</span></span></button>",
   "<div class=\\"m-acct-csv\\"><label class=\\"m-csv-pick\\" for=\\"m-a-W1-csv\\"><svg aria-hidden=\\"true\\" width=\\"18\\" height=\\"18\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><path d=\\"M12 16V4\\"></path><path d=\\"M7 9l5-5 5 5\\"></path><path d=\\"M4 20h16\\"></path></svg>PayPay の CSV を取り込む<input id=\\"m-a-W1-csv\\" type=\\"file\\" accept=\\".csv,text/csv\\"></label>",
@@ -228,6 +233,7 @@ exports[`SSR スナップショット > 口座: 引落元が未設定のカー�
   "<div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\" disabled>保存</button>",
   "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "</div>",
   "</article>",
   "<article class=\\"m-acct\\" aria-labelledby=\\"m-a-W1-name\\"><button type=\\"button\\" class=\\"m-acct-head\\" aria-expanded=\\"false\\"><span class=\\"m-acct-icon\\"><svg aria-hidden=\\"true\\" width=\\"20\\" height=\\"20\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-width=\\"2\\" stroke-linecap=\\"round\\" stroke-linejoin=\\"round\\"><path d=\\"M4 7h14a2 2 0 0 1 2 2v9H4z\\"></path><path d=\\"M4 7l11-3v3\\"></path><path d=\\"M16 13h2\\"></path></svg></span><span class=\\"m-acct-text\\"><b id=\\"m-a-W1-name\\">PayPay</b><span class=\\"m-sub\\">PayPay · CSV · 最後の取り込み 10/31</span></span><span class=\\"m-acct-bal\\">3,000<br><span class=\\"m-sub\\">10/20 時点</span></span></button>",
@@ -256,8 +262,9 @@ exports[`SSR スナップショット > 口座: 引落元が未設定のカー�
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">その他</button>",
   "</div>",
   "</fieldset><div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\" disabled>追加</button>",
-  "<button type=\\"button\\" class=\\"btn\\">やめる</button>",
+  "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "</section>"
 ]
 `;
@@ -590,7 +597,7 @@ exports[`SSR スナップショット > 税・保険の見積もり: カード�
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">10 万</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">白色</button>",
   "</div>",
-  "</fieldset><fieldset class=\\"m-fs m-fs-sm\\"><legend>消費税の方式（年ごとの指定が無い年）</legend><div class=\\"seg seg-4\\" role=\\"radiogroup\\" aria-label=\\"消費税の方式\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"0\\">免税</button>",
+  "</fieldset><fieldset class=\\"m-fs m-fs-sm\\"><legend>消費税の方式（年ごとの指定が無い年）</legend><div class=\\"seg seg-2\\" role=\\"radiogroup\\" aria-label=\\"消費税の方式\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"0\\">免税</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">2 割・3 割特例</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">簡易課税</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">本則</button>",
@@ -675,7 +682,7 @@ exports[`SSR スナップショット > 税・保険の見積もり: カード�
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">10 万</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">白色</button>",
   "</div>",
-  "</fieldset><fieldset class=\\"m-fs m-fs-sm\\"><legend>消費税の方式（年ごとの指定が無い年）</legend><div class=\\"seg seg-4\\" role=\\"radiogroup\\" aria-label=\\"消費税の方式\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">免税</button>",
+  "</fieldset><fieldset class=\\"m-fs m-fs-sm\\"><legend>消費税の方式（年ごとの指定が無い年）</legend><div class=\\"seg seg-2\\" role=\\"radiogroup\\" aria-label=\\"消費税の方式\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">免税</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">2 割・3 割特例</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"true\\" tabIndex=\\"0\\">簡易課税</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">本則</button>",
@@ -763,7 +770,7 @@ exports[`SSR スナップショット > 税・保険の見積もり: カード�
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">10 万</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">白色</button>",
   "</div>",
-  "</fieldset><fieldset class=\\"m-fs m-fs-sm\\"><legend>消費税の方式（年ごとの指定が無い年）</legend><div class=\\"seg seg-4\\" role=\\"radiogroup\\" aria-label=\\"消費税の方式\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"0\\">免税</button>",
+  "</fieldset><fieldset class=\\"m-fs m-fs-sm\\"><legend>消費税の方式（年ごとの指定が無い年）</legend><div class=\\"seg seg-2\\" role=\\"radiogroup\\" aria-label=\\"消費税の方式\\"><button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"0\\">免税</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">2 割・3 割特例</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">簡易課税</button>",
   "<button type=\\"button\\" role=\\"radio\\" aria-checked=\\"false\\" tabIndex=\\"-1\\">本則</button>",
@@ -887,6 +894,7 @@ exports[`SSR スナップショット > 税・保険の見積もり: 台帳の�
   "<div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\">保存</button>",
   "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "<button type=\\"button\\" class=\\"btn btn-warn\\">停止する</button>",
   "</section>",
   "<section class=\\"m-card m-form\\" aria-labelledby=\\"m-item-form\\"><h2 id=\\"m-item-form\\" class=\\"m-h2\\">「所得税 2026 年分 確定申告（見積）」を編集</h2><p class=\\"m-sub13\\">金額や日付を直すと、再計算で上書きされなくなります。</p>",
@@ -908,6 +916,7 @@ exports[`SSR スナップショット > 税・保険の見積もり: 台帳の�
   "<div class=\\"m-grid2\\"><button type=\\"button\\" class=\\"btn btn-primary\\">保存</button>",
   "<button type=\\"button\\" class=\\"btn\\">閉じる</button>",
   "</div>",
+  "<button type=\\"button\\" class=\\"btn\\" disabled>変更を戻す</button>",
   "<button type=\\"button\\" class=\\"btn btn-warn\\">停止する</button>",
   "<button type=\\"button\\" class=\\"btn\\">自動計算に戻す</button>",
   "</section>",

@@ -1,4 +1,4 @@
-// カテゴリの管理（#74 PR5。台帳 bank_categories。docs/cashflow.md §5）。分析の画面の「カテゴリの管理」から開き、「戻る」で分析へ。
+// カテゴリ管理（#74 PR5。台帳 bank_categories。docs/cashflow.md §5）。分析の画面の「カテゴリ管理」から開き、「戻る」で分析へ。
 // 分析と同じチャンク（Analysis.tsx が出す）。殻の Categories が hooks と API、描画は CategoriesView（wide を受ける。SSR のスナップショットで試す）。
 // 一覧（アーカイブしていないもの。台帳の順）: 色の点・名前・標準（builtin）の印・「上へ / 下へ」・「改名」・「色」・「アーカイブ」（other には出さない）。
 // 「新しく作る」（名前と 12 色）。下に「アーカイブ済み (n)」の折りたたみ（「戻す」）。改名・色・新しく作るは同じシート（PC も同じ）。
@@ -252,7 +252,7 @@ export function Categories({ cats, onChanged, onBack }: { cats: Cats | null; onC
 
   return (
     <>
-      <ScreenHead title="カテゴリの管理" onBack={onBack} />
+      <ScreenHead title="カテゴリ管理" onBack={onBack} />
       <CategoriesView
         wide={wide}
         cats={cats}

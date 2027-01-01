@@ -1,5 +1,5 @@
 // カテゴリの名前と色の入力（描画だけ。hooks は使わない）。一括の「カテゴリを追加…」（BulkBar.tsx の CategoryPicker）と
-// カテゴリの管理（analysis/Categories.tsx）の「追加」「名前を変更」「色」で使う。label・color のどちらかだけ出すこともできる（null で隠す）。
+// カテゴリ管理（analysis/Categories.tsx）の「追加」「名前を変更」「色」で使う。label・color のどちらかだけ出すこともできる（null で隠す）。
 // 色は 12 色（style.css の k-0〜k-11）から 1 つ。送信は POST / PATCH /api/categories（呼ぶ側）。
 import { colorClass } from './analysis/colors.ts';
 import { CATEGORY_COLORS, CATEGORY_LABEL_MAX } from './model.ts';
@@ -7,7 +7,7 @@ import { CATEGORY_COLORS, CATEGORY_LABEL_MAX } from './model.ts';
 export type CategoryDraft = { label: string; color: number; error: string };
 export const newCategoryDraft = (color = 0): CategoryDraft => ({ label: '', color, error: '' });
 
-// 色の点（明細の TagSheet・一括の CategoryPicker・カテゴリの管理の行）。cls は colors.ts の categoryColor。
+// 色の点（明細の TagSheet・一括の CategoryPicker・カテゴリ管理の行）。cls は colors.ts の categoryColor。
 export const Dot = ({ cls }: { cls: string }) => <span class={`m-dot ${cls}`} aria-hidden="true" />;
 
 export function CategoryForm({

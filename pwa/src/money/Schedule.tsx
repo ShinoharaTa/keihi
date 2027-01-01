@@ -65,7 +65,7 @@ import {
 } from './model.ts';
 import { Choice } from '../ui/Choice.tsx';
 import { ScreenHead } from '../ui/Head.tsx';
-import { dropStash, takeStash, useStash } from '../ui/stash.ts';
+import { clearStash, peekOpen, peekStash, useStash } from '../ui/stash.ts';
 
 const PER: Record<string, string> = { monthly: '毎月', bimonthly: '2 か月ごと', quarterly: '3 か月ごと', yearly: '毎年', biennial: '2 年ごと' };
 
@@ -296,6 +296,8 @@ export function ItemForm({
   onToggle,
   onUnpin,
   onClose,
+  dirty,
+  onReset,
   recurrences,
 }: {
   draft: ItemDraft;
@@ -306,7 +308,10 @@ export function ItemForm({
   onToggle: () => void;
   // 手直しした見積もりの行を自動計算に戻す。
   onUnpin?: () => void;
+  // 変えていれば預かって閉じる
   onClose: () => void;
+  dirty?: boolean;
+  onReset?: () => void;
   // 選べる周期を絞る（大きな出費から開くとき）。渡したときは向き・通知日数・終わりの日の入力を出さない（その API は受けない）。
   recurrences?: readonly Recurrence[];
 }) {
@@ -401,6 +406,9 @@ export function ItemForm({
           閉じる
         </button>
       </div>
+      <button type="button" class="btn" disabled={busy || !dirty} onClick={onReset}>
+        変更を戻す
+      </button>
       {editing && (
         <button type="button" class={editing.active ? 'btn btn-warn' : 'btn'} disabled={busy} onClick={onToggle}>
           {editing.active ? '停止する' : '再開する'}
@@ -415,9 +423,11 @@ export function ItemForm({
   );
 }
 
-const STASH = 'schedule';
-// large は「1 回だけ」で開いたときの大きな出費（保存は POST /api/large_expenses/:id/schedule）。
-type FormState = { draft: ItemDraft; editing: ScheduledItem | null; large?: LargeExpense };
+const STASH = 'schedule:';
+// base は開いたときの値（変えたかどうかと「変更を戻す」に使う）。large は「1 回だけ」で開いたときの大きな出費（保存は POST /api/large_expenses/:id/schedule）。
+type FormState = { draft: ItemDraft; base: ItemDraft; editing: ScheduledItem | null; large?: LargeExpense };
+const formOf = (base: ItemDraft, editing: ScheduledItem | null = null, large?: LargeExpense): FormState => ({ draft: base, base, editing, large });
+const formKey = (f: FormState): string => STASH + (f.large ? `large:${f.large.bank_txn_id}` : f.editing ? `item:${f.editing.id}` : 'new');
 
 export function Schedule({
   today,
@@ -451,8 +461,7 @@ export function Schedule({
   const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
   const [filter, setFilter] = useState<LedgerFilter>('');
   const [showInactive, setShowInactive] = useState(false);
-  const [kept] = useState(() => takeStash<FormState>(STASH));
-  const [form, setForm] = useState<FormState | null>(() => kept ?? (addDirection ? { draft: emptyDraft(today, addDirection), editing: null } : null));
+  const [form, setForm] = useState<FormState | null>(() => peekOpen<FormState>(STASH) ?? (addDirection ? (peekStash<FormState>(`${STASH}new`) ?? formOf(emptyDraft(today, addDirection))) : null));
   const [undo, setUndo] = useState<ScheduledItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -461,11 +470,21 @@ export function Schedule({
     if (addDirection) onOpened?.();
   }, []);
   // 開いただけで何も変えていなければ預からない。
-  const [opened, setOpened] = useState(kept ? null : form);
-  useStash(STASH, form && form !== opened ? form : null, onReturn);
-  const openForm = (f: FormState) => {
-    setOpened(f);
+  const dirty = form !== null && JSON.stringify(form.draft) !== JSON.stringify(form.base);
+  const shelve = useStash(form && formKey(form), dirty ? form : null, onReturn);
+  // 変えていれば預かって閉じる。「編集に戻る」は同じ画面の中で開き直す（そのとき別の予定を編集していれば、そちらを預かる）。
+  const closeForm = () => {
+    shelve(reopen);
+    setForm(null);
+  };
+  const reopen = (f: FormState) => {
+    shelve(reopen);
     setForm(f);
+  };
+  // 同じ対象の預かった入力があれば、その続きから。
+  const openForm = (f: FormState) => {
+    const k = peekStash<FormState>(formKey(f));
+    setForm(k ? { ...f, draft: k.draft, base: k.base } : f);
   };
 
   // 読み直す。失敗したときだけ msg を書く（書き込みの結果の文を消さない）。
@@ -503,9 +522,10 @@ export function Schedule({
     return good;
   };
 
-  const done = () => {
-    dropStash(STASH);
-    setForm(null);
+  // f を保存できた。待っている間に別の予定を開いていたら、そちらは閉じない。
+  const done = (f: FormState) => {
+    clearStash(formKey(f));
+    setForm((cur) => (cur && formKey(cur) !== formKey(f) ? cur : null));
   };
   const save = async () => {
     if (!form) return;
@@ -515,26 +535,29 @@ export function Schedule({
     if (x) {
       const { recurrence, category, name, amount, anchor_date } = body;
       const p = postJson(`/api/large_expenses/${encodeURIComponent(x.bank_txn_id)}/schedule`, { recurrence, category, name, amount, anchor_date });
-      if (await run(p, () => `「${name as string}」を${LARGE_PER[recurrence as LargeRecurrence] ?? ''}の予定にしました。`)) done();
+      if (await run(p, () => `「${name as string}」を${LARGE_PER[recurrence as LargeRecurrence] ?? ''}の予定にしました。`)) done(form);
       return;
     }
     const p = form.editing ? patchJson(`/api/scheduled_items/${encodeURIComponent(form.editing.id)}`, body) : postJson('/api/scheduled_items', body);
-    if (await run(p, () => '保存しました。')) done();
+    if (await run(p, () => '保存しました。')) done(form);
   };
 
   const setActive = async (it: ScheduledItem, active: boolean) => {
     const action = active ? 'activate' : 'deactivate';
     const ok = await run(postJson(`/api/scheduled_items/${encodeURIComponent(it.id)}/${action}`, {}), () => (active ? '再開しました。' : `「${it.name}」を停止しました。`));
-    if (ok) done();
+    // 停止・再開は入力を保存しないので、変えていれば預かる。
+    if (ok && form?.editing?.id === it.id) closeForm();
     if (ok && !active) setUndo(it);
   };
 
   const nextDue = nextDueMap(upcoming);
+  // 預かっている間に停止などで変わっていれば、読み直した行を使う。
+  const editing = form?.editing ? (items?.find((x) => x.id === form.editing!.id) ?? form.editing) : null;
   return (
     <>
       <ScreenHead title="予定" onBack={onBack}>
         {!form && (
-          <button type="button" class="btn btn-primary" onClick={() => openForm({ draft: emptyDraft(today), editing: null })}>
+          <button type="button" class="btn btn-primary" onClick={() => openForm(formOf(emptyDraft(today)))}>
             <Icon name="plus" size={18} />
             追加
           </button>
@@ -554,17 +577,22 @@ export function Schedule({
         {form ? (
           <ItemForm
             draft={form.draft}
-            editing={form.editing}
+            editing={editing}
             busy={busy}
             onChange={(draft) => setForm({ ...form, draft })}
             onSave={() => void save()}
-            onToggle={() => form.editing && void setActive(form.editing, !form.editing.active)}
+            onToggle={() => editing && void setActive(editing, !editing.active)}
             onUnpin={() => {
-              const it = form.editing;
+              const it = editing;
               if (!it) return;
-              void run(patchJson(`/api/scheduled_items/${encodeURIComponent(it.id)}`, { pinned: false }), () => `「${it.name}」を自動計算に戻しました（次の再計算で計算値になります）。`).then((ok) => ok && done());
+              void run(patchJson(`/api/scheduled_items/${encodeURIComponent(it.id)}`, { pinned: false }), () => `「${it.name}」を自動計算に戻しました（次の再計算で計算値になります）。`).then((ok) => ok && done(form));
             }}
-            onClose={() => setForm(null)}
+            onClose={closeForm}
+            dirty={dirty}
+            onReset={() => {
+              clearStash(formKey(form));
+              setForm({ ...form, draft: form.base });
+            }}
             recurrences={form.large ? LARGE_FORM_RECURRENCES : undefined}
           />
         ) : (
@@ -618,7 +646,7 @@ export function Schedule({
                 onSchedule={(x, recurrence) => {
                   const category = guessCategory(x.description_norm);
                   if (recurrence === 'once') {
-                    openForm({ draft: { ...emptyDraft(today), name: candidateName(x), amount: String(x.amount), category, recurrence: 'once', anchor_date: '' }, editing: null, large: x });
+                    openForm(formOf({ ...emptyDraft(today), name: candidateName(x), amount: String(x.amount), category, recurrence: 'once', anchor_date: '' }, null, x));
                     return;
                   }
                   void run(postJson(`/api/large_expenses/${encodeURIComponent(x.bank_txn_id)}/schedule`, { recurrence, category, name: candidateName(x) }), () => `「${candidateName(x)}」を${LARGE_PER[recurrence]}の予定にしました。`);
@@ -636,7 +664,7 @@ export function Schedule({
                 showInactive={showInactive}
                 onFilter={setFilter}
                 onShowInactive={setShowInactive}
-                onOpen={(it) => openForm({ draft: draftOf(it), editing: it })}
+                onOpen={(it) => openForm(formOf(draftOf(it), it))}
               />
             )}
           </>

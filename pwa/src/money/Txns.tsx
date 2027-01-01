@@ -544,6 +544,7 @@ export function Txns({
   onFilter,
   onOpen,
   onClose,
+  hold,
   onBack,
   onCapture,
   onCatsChanged,
@@ -559,6 +560,8 @@ export function Txns({
   onOpen: (id: string, next?: boolean) => void;
   // gone は開こうとした明細が見つからないとき（履歴を戻らずに一覧へ置き換える）
   onClose: (gone?: boolean) => void;
+  // 今の画面にまだいるかを確かめる関数を作る（nav/router.ts）
+  hold: () => () => boolean;
   onBack?: () => void;
   onCapture?: () => void;
   // カテゴリを作った後に台帳を読み直す（Money の loadCats）
@@ -642,7 +645,10 @@ export function Txns({
     if (!items || loading || loadedFor !== filter) return;
     const t = items.find((x) => x.id === openId);
     if (t) return showTxn(t);
-    if (cursor && items.length < SEEK_MAX) return void load(filter, cursor).then((r) => r ?? gone());
+    if (cursor && items.length < SEEK_MAX) {
+      const here = hold();
+      return void load(filter, cursor).then((r) => r ?? (here() && gone()));
+    }
     gone();
   }, [openId, openedId, items, cursor, loading, loadedFor]);
   const gone = () => {
@@ -709,11 +715,14 @@ export function Txns({
   const save = async (next: boolean) => {
     if (!open || !items) return;
     const { txn, draft } = open;
+    const here = hold();
+    // 待っている間に離れていたら、別の明細や画面に出さず通知にする。
+    const say = (show: (t: string) => void, text: string) => (here() ? show : showToast)(text);
     setSaving(true);
     const r = await postJson(`/api/bank_txns/${encodeURIComponent(txn.id)}/tag`, { tag: draft.tag, category: draft.category });
     if (r.status !== 200) {
       setSaving(false);
-      setSheetErr(failText(r.status, r.body));
+      say(setSheetErr, failText(r.status, r.body));
       return;
     }
     const result = r.body as TagResult;
@@ -721,7 +730,7 @@ export function Txns({
     if (draft.rule && draft.tag !== 'unset') {
       const rr = await postJson('/api/tag_rules', { account_id: txn.account_id, pattern: txn.description, match: 'exact', tag: draft.tag, category: draft.category });
       if (rr.status === 201) ruled = true;
-      else setMsg(`タグは保存しましたが、ルールは作れませんでした。${failText(rr.status, rr.body)}`);
+      else say(setMsg, `タグは保存しましたが、ルールは作れませんでした。${failText(rr.status, rr.body)}`);
     }
     // 待っている間に続きを読み込んでいても消さないよう、その時点の一覧（cur）に当てる。
     const apply = (xs: Txn[]) => {
@@ -730,6 +739,7 @@ export function Txns({
     };
     setSaving(false);
     setItems((cur) => (cur ? apply(cur) : cur));
+    if (!here()) return;
     if (!next) return onClose();
     const out = apply(items);
     const nx = nextUnset(out, txn.id) ?? out.find((t) => t.tag === 'unset' && !t.excluded && t.id !== txn.id) ?? null;
