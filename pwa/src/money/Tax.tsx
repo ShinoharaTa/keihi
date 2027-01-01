@@ -4,12 +4,12 @@
 // 保存はプロファイルの変えた列と変えた年を 1 回の PUT /api/tax で送る（再計算を返す）。結果の件数と警告を画面の上に 1 行で出す。
 // 年ごとの所得は年を縦に並べる（スマホで横にはみ出さないように）。各年に「給与（源泉徴収票）」の折りたたみ（保存した値があれば開く）と、
 // その年分の消費税の方式（空ならプロファイルの方式。下に届出・特例の注記）。PC とスマホで同じ部品。
-// 入力を変えている間は onLock(true) で「戻る」と「試算」を止める。
+// 入力を変えたまま離れたら ui/stash.ts が預かり、戻ったら続きから直せる。
 // カードの下と設定画面の頭の右端に「試算」（税の試算 TaxSim.tsx へ）。
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { getJson, putJson } from '../api.ts';
 import { Switch } from './Accounts.tsx';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import {
   ACTUAL_FIELDS,
   BIZ_TAX_RATE,
@@ -40,7 +40,9 @@ import {
   type TaxSummary,
   type TaxYearDraft,
 } from './model.ts';
-import { ScreenHead } from './Money.tsx';
+import { Choice } from '../ui/Choice.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
+import { clearStash, peekStash, useStash } from '../ui/stash.ts';
 
 export function TaxCard({
   tax,
@@ -66,7 +68,7 @@ export function TaxCard({
       {unset ? (
         <>
           <p class="m-sub13">所得と前年の確定値から、税金と保険料の予定を自動で入れます。</p>
-          <button type="button" class="m-btn m-btn-primary m-btn-start" onClick={onOpen}>
+          <button type="button" class="btn btn-accent btn-start" onClick={onOpen}>
             設定する
           </button>
         </>
@@ -74,10 +76,10 @@ export function TaxCard({
         <>
           <p class="m-sub13">{taxCardLine(tax, today)}</p>
           <div class="m-grid2">
-            <button type="button" class="m-btn" onClick={onOpen}>
+            <button type="button" class="btn" onClick={onOpen}>
               設定を開く
             </button>
-            <button type="button" class="m-btn m-btn-accent" disabled={busy} onClick={onRecalc}>
+            <button type="button" class="btn btn-accent" disabled={busy} onClick={onRecalc}>
               再計算
             </button>
           </div>
@@ -140,23 +142,11 @@ export function TaxForm({
         </h2>
         <fieldset class="m-fs m-fs-sm">
           <legend>青色申告特別控除</legend>
-          <div class="m-seg m-seg-4">
-            {BLUE_RETURNS.map((b) => (
-              <button type="button" key={b} aria-pressed={draft.blue_return === b} onClick={() => set('blue_return', b)}>
-                {BLUE_RETURN_LABELS[b]}
-              </button>
-            ))}
-          </div>
+          <Choice label="青色申告特別控除" cols={4} options={BLUE_RETURNS.map((b) => ({ value: b, label: BLUE_RETURN_LABELS[b] }))} value={draft.blue_return} onChange={(b) => set('blue_return', b)} />
         </fieldset>
         <fieldset class="m-fs m-fs-sm">
           <legend>消費税の方式（年ごとの指定が無い年）</legend>
-          <div class="m-seg m-seg-4">
-            {CONSUMPTION_MODES.map((c) => (
-              <button type="button" key={c} aria-pressed={draft.consumption_mode === c} onClick={() => set('consumption_mode', c)}>
-                {CONSUMPTION_LABELS[c]}
-              </button>
-            ))}
-          </div>
+          <Choice label="消費税の方式" cols={2} options={CONSUMPTION_MODES.map((c) => ({ value: c, label: CONSUMPTION_LABELS[c] }))} value={draft.consumption_mode} onChange={(c) => set('consumption_mode', c)} />
           {draft.consumption_mode === 'unset' && <span class="m-sub">未設定</span>}
           {draft.consumption_mode === 'unset' && <span class="m-sub">2 割特例は 2026 年分まで、2027・2028 年分は 3 割特例です。2029 年分からは簡易課税か本則を選んでください。</span>}
         </fieldset>
@@ -204,13 +194,7 @@ export function TaxForm({
         </div>
         <fieldset class="m-fs m-fs-sm">
           <legend>国民年金の納め方</legend>
-          <div class="m-seg m-seg-4">
-            {PENSION_MODES.map((p) => (
-              <button type="button" key={p} aria-pressed={draft.pension_mode === p} onClick={() => set('pension_mode', p)}>
-                {PENSION_LABELS[p]}
-              </button>
-            ))}
-          </div>
+          <Choice label="国民年金の納め方" cols={4} options={PENSION_MODES.map((p) => ({ value: p, label: PENSION_LABELS[p] }))} value={draft.pension_mode} onChange={(p) => set('pension_mode', p)} />
           <span class="m-sub">6 か月・1 年・2 年は前納です。</span>
         </fieldset>
         <Switch label="付加保険料" sub="月 400 円" checked={draft.pension_addon} onChange={(v) => set('pension_addon', v)} />
@@ -281,10 +265,10 @@ export function TaxForm({
 
       {error && <p class="m-msg">{error}</p>}
       <div class="m-grid2">
-        <button type="button" class="m-btn m-btn-primary" disabled={busy || error !== null} onClick={onSave}>
+        <button type="button" class="btn btn-primary" disabled={busy || error !== null} onClick={onSave}>
           保存して再計算
         </button>
-        <button type="button" class="m-btn" disabled={busy || !dirty} onClick={onReset}>
+        <button type="button" class="btn" disabled={busy || !dirty} onClick={onReset}>
           変更を戻す
         </button>
       </div>
@@ -292,24 +276,26 @@ export function TaxForm({
   );
 }
 
+const STASH = 'tax';
+
 export function Tax({
   today,
   accounts,
-  locked,
-  onLock,
+  onReturn,
   onBack,
   onSim,
 }: {
   today: string;
   accounts: Account[];
-  locked: boolean;
-  onLock: (locked: boolean) => void;
+  // 離れた後の「編集に戻る」
+  onReturn: () => void;
   onBack: () => void;
   onSim: () => void;
 }) {
   const [data, setData] = useState<TaxProfileResponse | null>(null);
-  const [draft, setDraft] = useState<TaxProfileDraft>(() => taxProfileDraft(null));
-  const [years, setYears] = useState<TaxYearDraft[]>([]);
+  const [kept] = useState(() => peekStash<{ draft: TaxProfileDraft; years: TaxYearDraft[] }>(STASH));
+  const [draft, setDraft] = useState<TaxProfileDraft>(() => kept?.draft ?? taxProfileDraft(null));
+  const [years, setYears] = useState<TaxYearDraft[]>(kept?.years ?? []);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -330,7 +316,7 @@ export function Tax({
   );
 
   useEffect(() => {
-    void load(true);
+    void load(kept === null);
   }, [load]);
 
   const body = data ? taxSaveBody(draft, years, data) : null;
@@ -341,10 +327,8 @@ export function Tax({
     (data.profile === null
       ? JSON.stringify(draft) !== JSON.stringify(taxProfileDraft(null)) || JSON.stringify(years) !== JSON.stringify(taxYearDrafts(data.years, today))
       : body !== null);
-  useEffect(() => {
-    onLock(dirty);
-    return () => onLock(false);
-  }, [dirty]);
+  // 読み終えるまでは比べられないので、預かっていた入力を変更ありとして持ち続ける。
+  useStash(STASH, data === null ? kept : dirty ? { draft, years } : null, onReturn);
 
   const save = async () => {
     if (typeof body === 'string') return;
@@ -360,6 +344,7 @@ export function Tax({
       setBusy(false);
       return;
     }
+    clearStash(STASH);
     setMsg(runText((r.body as { run: RunSummary }).run, '保存しました。'));
     await load(true);
     setBusy(false);
@@ -367,8 +352,8 @@ export function Tax({
 
   return (
     <>
-      <ScreenHead title="税・保険の見積もり" sub="概算（±1〜2 割）" backLabel="予定に戻る" locked={locked} onBack={onBack}>
-        <button type="button" class="m-btn m-btn-round" disabled={locked} onClick={onSim}>
+      <ScreenHead title="税・保険" sub="概算（±1〜2割）" onBack={onBack}>
+        <button type="button" class="btn" onClick={onSim}>
           試算
         </button>
       </ScreenHead>
@@ -391,6 +376,7 @@ export function Tax({
             onYears={setYears}
             onSave={() => void save()}
             onReset={() => {
+              clearStash(STASH);
               setDraft(taxProfileDraft(data.profile));
               setYears(taxYearDrafts(data.years, today));
             }}

@@ -1,7 +1,8 @@
 // 送信待ちの一覧。draft（共有から来て種類が未入力）と rejected（サーバーが受け付けなかった）は入力し直して送る。
 import { useState } from 'preact/hooks';
 import { FieldsEditor } from '../capture/FieldsEditor.tsx';
-import { canSend, reasonText, type Fields } from '../capture/form.ts';
+import { missingField, reasonText, type Fields } from '../capture/form.ts';
+import { Button, focusField } from '../ui/Button.tsx';
 import { markPending, type QueueItem } from './queue.ts';
 
 type Props = {
@@ -17,6 +18,7 @@ const STATE_TEXT = { draft: '入力待ち', pending: '送信待ち', rejected: '
 function Row({ item, today, onSave, onRemove }: { item: QueueItem } & Pick<Props, 'today' | 'onSave' | 'onRemove'>) {
   const [fields, setFields] = useState<Fields>(item.fields);
   const editable = item.state !== 'pending';
+  const missing = missingField(fields, today);
   const send = () => {
     const next = markPending(item, fields, today);
     if (next) void onSave(next);
@@ -27,20 +29,20 @@ function Row({ item, today, onSave, onRemove }: { item: QueueItem } & Pick<Props
   return (
     <li class="item">
       <div class="item-head">
-        <span class={`badge badge-${item.state}`}>{STATE_TEXT[item.state]}</span>
+        <span class={item.state === 'pending' ? 'sub nowrap' : 'badge badge-warn'}>{STATE_TEXT[item.state]}</span>
         <span class="item-name">{item.name}</span>
       </div>
       {item.lastError && <p class="msg">{reasonText(item.lastError)}</p>}
-      {editable && <FieldsEditor fields={fields} today={today} onChange={(patch) => setFields((f) => ({ ...f, ...patch }))} />}
+      {editable && <FieldsEditor idp={item.id} fields={fields} today={today} onChange={(patch) => setFields((f) => ({ ...f, ...patch }))} />}
       <div class="row-btns">
         {editable && (
-          <button type="button" class="btn btn-primary" disabled={!canSend(fields, today)} onClick={send}>
+          <Button kind="primary" guide={missing?.text} onGuide={() => missing && focusField(`${item.id}-${missing.field}`)} onClick={send}>
             送信
-          </button>
+          </Button>
         )}
-        <button type="button" class="btn btn-danger" onClick={remove}>
+        <Button kind="danger" onClick={remove}>
           削除
-        </button>
+        </Button>
       </div>
     </li>
   );
@@ -59,7 +61,7 @@ export function QueueList({ items, today, onSave, onRemove, onRetry }: Props) {
     <section class="screen">
       {pending > 0 && (
         <button type="button" class="btn" onClick={onRetry}>
-          今すぐ再送（{pending} 件）
+          もう一度送る（{pending}件）
         </button>
       )}
       <ul class="list">

@@ -58,7 +58,7 @@ export const TAX_LABELS: Record<TaxCategory, string> = {
   out_of_scope: '対象外',
 };
 export const ENDPOINTS = { approve: 'approve', personal: 'mark_private', duplicate: 'mark_duplicate' } as const;
-export const ACTION_LABELS = { approve: '確定', personal: '私用', duplicate: '重複' } as const;
+export const ACTION_LABELS = { approve: 'この内容で確定する', personal: '私用にする', duplicate: '重複にする' } as const;
 
 export function missingRequired(d: Values): FieldName[] {
   return REQUIRED.filter((f) => d[f] === null);

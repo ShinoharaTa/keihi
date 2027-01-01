@@ -9,7 +9,7 @@
 import type { ComponentChildren } from 'preact';
 import { categoryColor } from './analysis/colors.ts';
 import { CategoryForm, Dot, type CategoryDraft } from './CategoryForm.tsx';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import { assignable, CATEGORY_COLORS, categoryLabel, TAG_LABELS, TAG_ORDER, type Categories, type Tag } from './model.ts';
 import type { BulkNotice } from './selection.ts';
 
@@ -31,10 +31,10 @@ export function SelectBand({
     return (
       <header class="m-head m-head-flat m-selhead">
         <h1 aria-live="polite">{count} 件選択中</h1>
-        <button type="button" class="m-btn" onClick={onAll}>
+        <button type="button" class="btn" onClick={onAll}>
           すべて選択
         </button>
-        <button type="button" class="m-btn m-btn-primary" onClick={onDone}>
+        <button type="button" class="btn" onClick={onDone}>
           完了
         </button>
       </header>
@@ -48,7 +48,7 @@ export function SelectBand({
         {count > 0 ? `${count} 件選択中` : 'すべて選択'}
       </span>
       {count > 0 && (
-        <button type="button" class="m-btn" onClick={onDone}>
+        <button type="button" class="btn" onClick={onDone}>
           完了
         </button>
       )}
@@ -75,12 +75,12 @@ export function SelectTools({
   return (
     <div class="m-seltools">
       {filtered !== null && (
-        <button type="button" class="m-btn" disabled={busy} onClick={onFiltered}>
+        <button type="button" class="btn" disabled={busy} onClick={onFiltered}>
           絞り込み結果をすべて選択（{filtered} 件）
         </button>
       )}
       {undoLast && (
-        <button type="button" class="m-btn" disabled={busy} onClick={onUndoLast}>
+        <button type="button" class="btn" disabled={busy} onClick={onUndoLast}>
           直前の一括を元に戻す
         </button>
       )}
@@ -118,18 +118,18 @@ export function BulkBar({
       <span class="m-bulk-count">{count} 件</span>
       <div class="m-bulk-tags" role="group" aria-label="タグ">
         {TAG_ORDER.map((t) => (
-          <button type="button" key={t} class="m-btn" disabled={busy} onClick={() => onTag(t)}>
+          <button type="button" key={t} class="btn" disabled={busy} onClick={() => onTag(t)}>
             {TAG_LABELS[t]}
           </button>
         ))}
       </div>
       <span class="m-bulk-catwrap">
-        <button type="button" class="m-btn m-bulk-cat" aria-expanded={picker} aria-haspopup="dialog" disabled={busy} onClick={() => onPicker(!picker)}>
+        <button type="button" class="btn m-bulk-cat" aria-expanded={picker} aria-haspopup="dialog" disabled={busy} onClick={() => onPicker(!picker)}>
           カテゴリ ▾
         </button>
         {children}
       </span>
-      <button type="button" class="m-btn m-bulk-clear" disabled={busy} onClick={onClear}>
+      <button type="button" class="btn m-bulk-clear" disabled={busy} onClick={onClear}>
         選択を外す
       </button>
     </div>

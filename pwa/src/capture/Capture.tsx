@@ -4,7 +4,9 @@ import { useState } from 'preact/hooks';
 import type { QueueItem } from '../queue/queue.ts';
 import { afterSaved, emptyDraft, isDirty, withFields, withFile, type Draft, type DraftChange } from './draft.ts';
 import { FieldsEditor } from './FieldsEditor.tsx';
-import { canSend, isHeic, type Fields } from './form.ts';
+import { canSend, isHeic, missingField, type Fields } from './form.ts';
+import { Icon } from '../ui/Icons.tsx';
+import { Button, focusField } from '../ui/Button.tsx';
 
 type Props = { today: string; draft: Draft; onDraft: (f: DraftChange) => void; onQueue: (item: QueueItem) => Promise<void> };
 
@@ -78,15 +80,17 @@ export function CaptureView({
   onSubmit: () => void;
 }) {
   const { file, fields, saving } = draft;
+  const missing = file === null ? { field: 'camera', text: '領収書を撮るか選んでください' } : missingField(fields, today);
   return (
     <section class="screen">
       <div class="pickers">
         <label class="btn btn-big">
+          <Icon name="camera" size={28} />
           撮影する
-          <input class="hidden" type="file" accept="image/*" capture="environment" disabled={saving} onChange={onPick} />
+          <input id="capture-camera" class="hidden" type="file" accept="image/*" capture="environment" disabled={saving} onChange={onPick} />
         </label>
         <label class="btn">
-          ファイルから選ぶ
+          画像・PDF を選ぶ
           <input class="hidden" type="file" accept="image/*,application/pdf" disabled={saving} onChange={onPick} />
         </label>
       </div>
@@ -103,11 +107,11 @@ export function CaptureView({
           {msg}
         </p>
       )}
-      <FieldsEditor fields={fields} today={today} disabled={saving} onChange={onFields} />
+      <FieldsEditor idp="capture" fields={fields} today={today} disabled={saving} onChange={onFields} />
       <div class="bottom">
-        <button type="button" class="btn btn-primary" disabled={saving || file === null || !canSend(fields, today)} onClick={onSubmit}>
+        <Button kind="primary" disabled={saving} guide={missing?.text} onGuide={() => missing && focusField(`capture-${missing.field}`)} onClick={onSubmit}>
           送信
-        </button>
+        </Button>
       </div>
     </section>
   );

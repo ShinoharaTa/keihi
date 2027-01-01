@@ -208,12 +208,12 @@ describe('同等確認のチェック（T004）', () => {
     const html = await render({ checked: false, checkedAt: '2026-10-15T15:30:00.000Z' });
     assert.equal(
       html,
-      '<label class="toggle"><input type="checkbox" checked disabled><span>欠け・折れ・裏面を確認した</span><span class="sub">確認済み（2026-10-16、東京時間）</span></label>',
+      '<label class="toggle"><input type="checkbox" checked disabled><span>欠け・折れ・裏面を確認しました。</span><span class="sub">確認済み（2026-10-16、東京時間）</span></label>',
     );
   });
 
   test('確認済みでなければ今まで通り（押せる・日付なし）', async () => {
-    assert.equal(await render({ checked: false, checkedAt: null }), '<label class="toggle"><input type="checkbox"><span>欠け・折れ・裏面を確認した</span></label>');
-    assert.equal(await render({ checked: true, checkedAt: null }), '<label class="toggle"><input type="checkbox" checked><span>欠け・折れ・裏面を確認した</span></label>');
+    assert.equal(await render({ checked: false, checkedAt: null }), '<label class="toggle"><input type="checkbox"><span>欠け・折れ・裏面を確認しました。</span></label>');
+    assert.equal(await render({ checked: true, checkedAt: null }), '<label class="toggle"><input type="checkbox" checked><span>欠け・折れ・裏面を確認しました。</span></label>');
   });
 });

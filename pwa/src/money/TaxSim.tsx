@@ -31,7 +31,7 @@ import {
   type TaxSimForm,
   type TaxSimResponse,
 } from './model.ts';
-import { ScreenHead } from './Money.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
 
 function ManField({ id, label, value, placeholder, step, onInput }: { id: string; label: string; value: string; placeholder?: string; step?: boolean; onInput: (v: string) => void }) {
   const input = <input id={id} class="m-field" inputMode="numeric" placeholder={placeholder} value={value} onInput={(e) => onInput(e.currentTarget.value)} />;
@@ -42,11 +42,11 @@ function ManField({ id, label, value, placeholder, step, onInput }: { id: string
       </label>
       {step ? (
         <div class="m-sim-step">
-          <button type="button" class="m-btn" onClick={() => onInput(stepMan(value, -SIM_STEP_MAN))}>
+          <button type="button" class="btn" onClick={() => onInput(stepMan(value, -SIM_STEP_MAN))}>
             −{SIM_STEP_MAN} 万
           </button>
           {input}
-          <button type="button" class="m-btn" onClick={() => onInput(stepMan(value, SIM_STEP_MAN))}>
+          <button type="button" class="btn" onClick={() => onInput(stepMan(value, SIM_STEP_MAN))}>
             +{SIM_STEP_MAN} 万
           </button>
         </div>
@@ -212,7 +212,7 @@ export function TaxSimResult({ res, inputClass, profileClass }: { res: TaxSimRes
   );
 }
 
-export function TaxSim({ today, backLabel, onBack }: { today: string; backLabel: string; onBack: () => void }) {
+export function TaxSim({ today, onBack }: { today: string; onBack: () => void }) {
   const [form, setForm] = useState<TaxSimForm>(emptySimForm);
   const [res, setRes] = useState<TaxSimResponse | null>(null);
   const [msg, setMsg] = useState('');
@@ -266,7 +266,7 @@ export function TaxSim({ today, backLabel, onBack }: { today: string; backLabel:
 
   return (
     <>
-      <ScreenHead title="税の試算" sub="1 年分の概算" backLabel={backLabel} onBack={onBack} />
+      <ScreenHead title="税の試算" sub="1年分の概算" onBack={onBack} />
       <div class="m-main">
         {msg && (
           <p class="m-msg" role="status">

@@ -1,4 +1,4 @@
-// カテゴリの管理（#74 PR5。台帳 bank_categories。docs/cashflow.md §5）。分析の画面の「カテゴリの管理」から開き、「戻る」で分析へ。
+// カテゴリ管理（#74 PR5。台帳 bank_categories。docs/cashflow.md §5）。分析の画面の「カテゴリ管理」から開き、「戻る」で分析へ。
 // 分析と同じチャンク（Analysis.tsx が出す）。殻の Categories が hooks と API、描画は CategoriesView（wide を受ける。SSR のスナップショットで試す）。
 // 一覧（アーカイブしていないもの。台帳の順）: 色の点・名前・標準（builtin）の印・「上へ / 下へ」・「改名」・「色」・「アーカイブ」（other には出さない）。
 // 「新しく作る」（名前と 12 色）。下に「アーカイブ済み (n)」の折りたたみ（「戻す」）。改名・色・新しく作るは同じシート（PC も同じ）。
@@ -8,7 +8,7 @@ import { useState } from 'preact/hooks';
 import { postJson } from '../../api.ts';
 import { CategoryForm, Dot, newCategoryDraft, type CategoryDraft } from '../CategoryForm.tsx';
 import { assignable, CATEGORY_COLORS, categoryLabelError, failText, type Categories as Cats, type CategoryItem } from '../model.ts';
-import { ScreenHead } from '../Money.tsx';
+import { ScreenHead } from '../../ui/Head.tsx';
 import { useWide } from '../useWide.ts';
 import { categoryColor } from './colors.ts';
 import { Sheet } from './parts.tsx';
@@ -65,20 +65,20 @@ function CatRow({
         {c.builtin && <span class="m-badge m-catman-std">標準</span>}
       </span>
       <span class="m-catman-acts">
-        <button type="button" class="m-btn" aria-label={`${c.label}を上へ`} disabled={busy || first} onClick={() => onMove(-1)}>
+        <button type="button" class="btn" aria-label={`${c.label}を上へ`} disabled={busy || first} onClick={() => onMove(-1)}>
           上へ
         </button>
-        <button type="button" class="m-btn" aria-label={`${c.label}を下へ`} disabled={busy || last} onClick={() => onMove(1)}>
+        <button type="button" class="btn" aria-label={`${c.label}を下へ`} disabled={busy || last} onClick={() => onMove(1)}>
           下へ
         </button>
-        <button type="button" class="m-btn" disabled={busy} onClick={() => onEdit('rename')}>
+        <button type="button" class="btn" disabled={busy} onClick={() => onEdit('rename')}>
           名前を変更
         </button>
-        <button type="button" class="m-btn" disabled={busy} onClick={() => onEdit('color')}>
+        <button type="button" class="btn" disabled={busy} onClick={() => onEdit('color')}>
           色
         </button>
         {c.id !== UNARCHIVABLE && (
-          <button type="button" class="m-btn" disabled={busy} onClick={onArchive}>
+          <button type="button" class="btn" disabled={busy} onClick={onArchive}>
             アーカイブ
           </button>
         )}
@@ -136,7 +136,7 @@ export function CategoriesView({
             <h2 id="m-catman-h" class="m-h2">
               使っているカテゴリ（{active.length}）
             </h2>
-            <button type="button" class="m-btn m-btn-primary" disabled={busy} onClick={onNew}>
+            <button type="button" class="btn btn-primary" disabled={busy} onClick={onNew}>
               追加
             </button>
           </div>
@@ -172,7 +172,7 @@ export function CategoriesView({
                     {c.builtin && <span class="m-badge m-catman-std">標準</span>}
                   </span>
                   <span class="m-catman-acts">
-                    <button type="button" class="m-btn" disabled={busy} onClick={() => onUnarchive(c.id)}>
+                    <button type="button" class="btn" disabled={busy} onClick={() => onUnarchive(c.id)}>
                       戻す
                     </button>
                   </span>
@@ -252,7 +252,7 @@ export function Categories({ cats, onChanged, onBack }: { cats: Cats | null; onC
 
   return (
     <>
-      <ScreenHead title="カテゴリの管理" backLabel="分析に戻る" onBack={onBack} />
+      <ScreenHead title="カテゴリ管理" onBack={onBack} />
       <CategoriesView
         wide={wide}
         cats={cats}

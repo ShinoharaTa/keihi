@@ -15,7 +15,8 @@ import { deleteJson, getJson, postJson } from '../api.ts';
 import { categoryColor } from './analysis/colors.ts';
 import { BulkBar, BulkNoticeBand, CategoryPicker, SelectBand, SelectTools } from './BulkBar.tsx';
 import { Dot, type CategoryDraft } from './CategoryForm.tsx';
-import { Icon } from './Icons.tsx';
+import { Choice } from '../ui/Choice.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import {
   applyMatches,
   applyRuleLocally,
@@ -56,13 +57,14 @@ import {
   type Categories,
   type MailHint,
   type Matches,
+  type Period,
   type Tag,
   type TagResult,
   type Txn,
   type TxnFilter,
   type TxnPage,
 } from './model.ts';
-import { ScreenHead } from './Money.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
 import {
   allSelected,
   applyEffective,
@@ -93,6 +95,8 @@ import {
   type RowAction,
   type Selection,
 } from './selection.ts';
+import { Notices } from '../ui/Notices.tsx';
+import { showToast } from '../ui/notices.ts';
 import { useWide } from './useWide.ts';
 
 const HINT_KEY = 'keihi.money.tagHint';
@@ -130,29 +134,24 @@ export function TxnFilters({
   const exp = expenseFilterText(f);
   return (
     <div class="m-filters">
-      <div class={month ? 'm-seg m-seg-5' : 'm-seg m-seg-4'} role="group" aria-label="期間">
-        {PERIODS.map((p) => (
-          <button type="button" key={p} aria-pressed={f.period === p} onClick={() => onChange({ ...f, period: p, month: undefined })}>
-            {PERIOD_LABELS[p]}
-          </button>
-        ))}
-        {month && (
-          <button type="button" aria-pressed="true">
-            {month}
-          </button>
-        )}
-      </div>
+      <Choice
+        label="期間"
+        cols={month ? 5 : 4}
+        options={[...PERIODS.map((p) => ({ value: p as Period, label: PERIOD_LABELS[p] })), ...(month ? [{ value: f.period, label: month }] : [])]}
+        value={f.period}
+        onChange={(period) => period !== f.period && onChange({ ...f, period, month: undefined })}
+      />
       <div class="m-pills">
         {exp && (
-          <button type="button" class="m-pill" aria-pressed="true" aria-label={`${exp}。押すと外す`} onClick={() => onChange({ ...f, side: undefined, excluded: undefined, vendorKey: undefined, vendorLabel: undefined, receipt: undefined, pillLabel: undefined })}>
+          <button type="button" class="chip" aria-pressed="true" aria-label={`${exp}。押すと外す`} onClick={() => onChange({ ...f, side: undefined, excluded: undefined, vendorKey: undefined, vendorLabel: undefined, receipt: undefined, pillLabel: undefined })}>
             {exp}
             <Icon name="close" size={16} />
           </button>
         )}
-        <button type="button" class="m-pill m-pill-dashed" aria-pressed={f.tag === 'unset'} onClick={() => onChange(toggleUnset(f))}>
+        <button type="button" class="chip" aria-pressed={f.tag === 'unset'} onClick={() => onChange(toggleUnset(f))}>
           未設定だけ{unsetCount ? `（${unsetCount}）` : ''}
         </button>
-        <button type="button" class="m-pill" aria-expanded={expanded} aria-controls="m-txn-more" onClick={() => onExpand(!expanded)}>
+        <button type="button" class="btn" aria-expanded={expanded} aria-controls="m-txn-more" onClick={() => onExpand(!expanded)}>
           <Icon name="filter" size={18} />
           口座・カテゴリ・検索{more ? `（${more}）` : ''}
         </button>
@@ -192,7 +191,7 @@ export function TxnFilters({
             }}
           >
             <input class="m-field" type="search" placeholder="摘要で検索" aria-label="摘要で検索" maxLength={TEXT_MAX} value={q} onInput={(e) => onQ(e.currentTarget.value)} />
-            <button type="submit" class="m-btn">
+            <button type="submit" class="btn">
               検索
             </button>
           </form>
@@ -384,7 +383,7 @@ function ReceiptSection({
         m.links.map((l) => (
           <div key={l.document_id} class="m-doc">
             <DocRow d={l.document} />
-            <button type="button" class="m-btn" disabled={busy} onClick={() => onUnlink?.(l.document_id)}>
+            <button type="button" class="btn" disabled={busy} onClick={() => onUnlink?.(l.document_id)}>
               外す
             </button>
           </div>
@@ -400,7 +399,7 @@ function ReceiptSection({
       {m && m.links.length === 0 && m.candidates.length === 0 && <p class="m-sub13">紐付いた領収書も候補もありません。</p>}
       {mailHint && <p class="m-sub13">{mailHintText(mailHint)}</p>}
       {onCapture && (
-        <button type="button" class="m-btn m-btn-start" onClick={onCapture}>
+        <button type="button" class="btn btn-start" onClick={onCapture}>
           領収書を撮る・共有で入れる
         </button>
       )}
@@ -482,13 +481,13 @@ export function TagSheet({
           </div>
           <fieldset class="m-fs">
             <legend>事業 / 私用</legend>
-            <div class="m-seg m-seg-3 m-seg-lg m-seg-tag">
-              {TAG_ORDER.map((t) => (
-                <button type="button" key={t} class={t} aria-pressed={draft.tag === t} onClick={() => onDraft({ ...draft, tag: t, rule: t === 'unset' ? false : draft.rule })}>
-                  {TAG_LABELS[t]}
-                </button>
-              ))}
-            </div>
+            <Choice
+              label="事業 / 私用"
+              cols={3}
+              options={TAG_ORDER.map((t) => ({ value: t, label: TAG_LABELS[t] }))}
+              value={draft.tag}
+              onChange={(t) => onDraft({ ...draft, tag: t, rule: t === 'unset' ? false : draft.rule })}
+            />
           </fieldset>
           <fieldset class="m-fs">
             <legend>カテゴリ</legend>
@@ -518,10 +517,10 @@ export function TagSheet({
           {error && <p class="m-msg">{error}</p>}
         </div>
         <div class="m-sheet-foot">
-          <button type="button" class="m-btn m-btn-big" disabled={saving} onClick={() => onSave(false)}>
+          <button type="button" class="btn btn-big" disabled={saving} onClick={() => onSave(false)}>
             保存して閉じる
           </button>
-          <button type="button" class="m-btn m-btn-big m-btn-primary" disabled={saving} onClick={() => onSave(true)}>
+          <button type="button" class="btn btn-big btn-primary" disabled={saving} onClick={() => onSave(true)}>
             保存して次の未設定へ
             <Icon name="next" size={18} />
           </button>
@@ -531,6 +530,9 @@ export function TagSheet({
   );
 }
 
+// URL で開いた明細を探すときに読む上限（件）
+const SEEK_MAX = 500;
+
 const draftOfTxn = (t: Txn): SheetDraft => ({ tag: t.tag, category: t.category, rule: false });
 
 export function Txns({
@@ -538,6 +540,11 @@ export function Txns({
   accounts,
   cats,
   initial,
+  openId,
+  onFilter,
+  onOpen,
+  onClose,
+  hold,
   onBack,
   onCapture,
   onCatsChanged,
@@ -545,17 +552,29 @@ export function Txns({
   today: string;
   accounts: Account[];
   cats: Categories | null;
+  // 絞り込みと開いている明細は URL が持つ（履歴の「戻る」で変わる）。
   initial?: Partial<TxnFilter>;
-  onBack: () => void;
+  openId?: string;
+  onFilter: (f: TxnFilter) => void;
+  // next は「保存して次の未設定へ」（履歴を置き換える）
+  onOpen: (id: string, next?: boolean) => void;
+  // gone は開こうとした明細が見つからないとき（履歴を戻らずに一覧へ置き換える）
+  onClose: (gone?: boolean) => void;
+  // 今の画面にまだいるかを確かめる関数を作る（nav/router.ts）
+  hold: () => () => boolean;
+  onBack?: () => void;
   onCapture?: () => void;
   // カテゴリを作った後に台帳を読み直す（Money の loadCats）
   onCatsChanged?: () => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<TxnFilter>(() => ({ ...emptyFilter(), ...initial }));
+  const filterKey = JSON.stringify(initial ?? {});
+  const filter = useMemo<TxnFilter>(() => ({ ...emptyFilter(), ...initial }), [filterKey]);
   const [q, setQ] = useState(filter.q);
   const [expanded, setExpanded] = useState(() => filterCount({ ...filter, tag: filter.tag === 'unset' ? '' : filter.tag }) > 0);
   const [items, setItems] = useState<Txn[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  // items を読んだときの絞り込み（切り替えた直後は、まだ前の絞り込みの行が残っている）
+  const [loadedFor, setLoadedFor] = useState<TxnFilter | null>(null);
   const [unsetCount, setUnsetCount] = useState('');
   const [open, setOpen] = useState<{ txn: Txn; draft: SheetDraft } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -603,6 +622,7 @@ export function Txns({
       }
       setMsg('');
       setFailed(false);
+      setLoadedFor(f);
       setItems((cur) => (after && cur ? [...cur, ...r.data.items] : r.data.items));
       setCursor(r.data.next_cursor);
       return r.data.items;
@@ -611,9 +631,30 @@ export function Txns({
   );
 
   useEffect(() => {
+    endSelect(); // 履歴の「戻る」で絞り込みが変わったときも、見えない行を選んだままにしない
+    setQ(filter.q);
     setCursor(null);
     void load(filter, null);
   }, [filter, load]);
+
+  // URL の明細を開く・閉じる。読み込んだ分に無ければ続きから探し、最後まで無ければ一覧に戻す。
+  const openedId = open?.txn.id;
+  useEffect(() => {
+    if (openId === openedId) return;
+    if (openId === undefined) return showTxn(null);
+    if (!items || loading || loadedFor !== filter) return;
+    const t = items.find((x) => x.id === openId);
+    if (t) return showTxn(t);
+    if (cursor && items.length < SEEK_MAX) {
+      const here = hold();
+      return void load(filter, cursor).then((r) => r ?? (here() && gone()));
+    }
+    gone();
+  }, [openId, openedId, items, cursor, loading, loadedFor]);
+  const gone = () => {
+    showToast('明細を開けませんでした。期間や絞り込みを変えて探してください。');
+    onClose(true);
+  };
 
   // 「未設定だけ（n）」の n: タグ以外の絞り込みはそのままで、未設定の件数（上限 100 件）。
   useEffect(() => {
@@ -634,7 +675,7 @@ export function Txns({
     return r.ok ? r.data : null;
   };
 
-  const openTxn = (t: Txn | null) => {
+  const showTxn = (t: Txn | null) => {
     setSheetErr('');
     setOpen(t ? { txn: t, draft: draftOfTxn(t) } : null);
     matchSeq.current++;
@@ -674,11 +715,14 @@ export function Txns({
   const save = async (next: boolean) => {
     if (!open || !items) return;
     const { txn, draft } = open;
+    const here = hold();
+    // 待っている間に離れていたら、別の明細や画面に出さず通知にする。
+    const say = (show: (t: string) => void, text: string) => (here() ? show : showToast)(text);
     setSaving(true);
     const r = await postJson(`/api/bank_txns/${encodeURIComponent(txn.id)}/tag`, { tag: draft.tag, category: draft.category });
     if (r.status !== 200) {
       setSaving(false);
-      setSheetErr(failText(r.status, r.body));
+      say(setSheetErr, failText(r.status, r.body));
       return;
     }
     const result = r.body as TagResult;
@@ -686,7 +730,7 @@ export function Txns({
     if (draft.rule && draft.tag !== 'unset') {
       const rr = await postJson('/api/tag_rules', { account_id: txn.account_id, pattern: txn.description, match: 'exact', tag: draft.tag, category: draft.category });
       if (rr.status === 201) ruled = true;
-      else setMsg(`タグは保存しましたが、ルールは作れませんでした。${failText(rr.status, rr.body)}`);
+      else say(setMsg, `タグは保存しましたが、ルールは作れませんでした。${failText(rr.status, rr.body)}`);
     }
     // 待っている間に続きを読み込んでいても消さないよう、その時点の一覧（cur）に当てる。
     const apply = (xs: Txn[]) => {
@@ -695,11 +739,13 @@ export function Txns({
     };
     setSaving(false);
     setItems((cur) => (cur ? apply(cur) : cur));
-    if (!next) return openTxn(null);
+    if (!here()) return;
+    if (!next) return onClose();
     const out = apply(items);
     const nx = nextUnset(out, txn.id) ?? out.find((t) => t.tag === 'unset' && !t.excluded && t.id !== txn.id) ?? null;
     if (!nx) setMsg('読み込んだ分の未設定はこれで終わりです。');
-    openTxn(nx);
+    if (nx) onOpen(nx.id, true);
+    else onClose();
   };
 
   const closeHint = () => {
@@ -731,10 +777,10 @@ export function Txns({
   // 絞り込みを変えたら選択を捨てる（見えない行を選んだまま一括にしない）。
   const changeFilter = (f: TxnFilter) => {
     endSelect();
-    setFilter(f);
+    onFilter(f);
   };
   const act = (t: Txn, a: RowAction | null) => {
-    if (a === 'open') openTxn(t);
+    if (a === 'open') onOpen(t.id);
     else if (a === 'toggle') changeSel(toggleSel(sel, t.id));
     else if (a === 'range') changeSel(rangeSel(sel, t.id, order));
   };
@@ -894,11 +940,14 @@ export function Txns({
   return (
     <>
       {!wide && selecting ? (
-        <SelectBand wide={false} count={sel.ids.size} allChecked={allSelected(sel, order)} onAll={onAll} onDone={endSelect} />
+        <>
+          <SelectBand wide={false} count={sel.ids.size} allChecked={allSelected(sel, order)} onAll={onAll} onDone={endSelect} />
+          <Notices />
+        </>
       ) : (
         <ScreenHead title="明細" flat onBack={onBack}>
           {!wide && items && items.length > 0 && (
-            <button type="button" class="m-btn m-head-act" onClick={() => setMode(true)}>
+            <button type="button" class="btn m-head-act" onClick={() => setMode(true)}>
               選択
             </button>
           )}
@@ -942,7 +991,7 @@ export function Txns({
         {!items && !failed && <p class="m-empty">読み込み中…</p>}
         {cursor && (
           <div class="m-more">
-            <button type="button" class="m-btn m-btn-round" disabled={loading} onClick={() => void load(filter, cursor)}>
+            <button type="button" class="btn" disabled={loading} onClick={() => void load(filter, cursor)}>
               続きを読み込む
             </button>
           </div>
@@ -971,7 +1020,7 @@ export function Txns({
           matchBusy={matchBusy}
           onDraft={(draft) => setOpen({ ...open, draft })}
           onSave={(n) => void save(n)}
-          onClose={() => openTxn(null)}
+          onClose={() => onClose()}
           onLink={(id) => void changeMatch(id, true)}
           onUnlink={(id) => void changeMatch(id, false)}
           onCapture={onCapture}

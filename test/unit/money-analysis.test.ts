@@ -279,7 +279,7 @@ describe('SSR スナップショット（分析）', () => {
     for (const col of COLS as readonly Col[]) {
       const phone = html(m.CrossTable!, { ...props, col, wide: false });
       phones.push(phone);
-      assert.match(phone, new RegExp(`<button type="button" aria-pressed="true">${COL_LABELS[col]}</button>`));
+      assert.match(phone, new RegExp(`<button type="button" role="radio" aria-checked="true" tabIndex="0">${COL_LABELS[col]}</button>`));
       const want = pcCells.filter((c) => c.split('|')[1] === COL_LABELS[col]);
       assert.deepEqual(cellsOf(phone), want, `${COL_LABELS[col]}の列`);
       assert.ok(want.length > 0);
@@ -435,7 +435,7 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
         assert.match(out, new RegExp(`<h2 id="m-catman-edit">${title.replace(/[()（）]/g, '.')}</h2>`));
         assert.equal(/id="m-catman-form-label"/.test(out), fields.label, `${title}: 名前`);
         assert.equal(/aria-label="色 1"/.test(out), fields.color, `${title}: 色`);
-        assert.match(out, new RegExp(`<button type="submit" class="m-btn m-btn-primary">${fields.submit}</button>`));
+        assert.match(out, new RegExp(`<button type="submit" class="btn btn-primary">${fields.submit}</button>`));
       }
       assert.equal(pair[0]!.replace('m-catman m-catman-wide', 'm-catman'), pair[1]!.replace('m-catman m-catman-wide', 'm-catman'));
       outs.push(pair[0]!);

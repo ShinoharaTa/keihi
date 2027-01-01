@@ -52,14 +52,18 @@ export function validDate(d: string): boolean {
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
 }
 
-// 送信ボタンを押せるか。
-export function canSend(f: Fields, today: string): boolean {
-  if (f.kind === null) return false;
-  if (f.kind === 'scan' && (f.sizePreset === null || !SIZE_PRESETS.some((p) => p.value === f.sizePreset))) return false;
-  return validDate(f.receivedOn) && f.receivedOn <= today;
+// 送信までに足りない最初の項目と、主ボタンに出す案内。揃っていれば null。
+export type Missing = { field: 'kind' | 'size' | 'received-on'; text: string };
+export function missingField(f: Fields, today: string): Missing | null {
+  if (f.kind === null) return { field: 'kind', text: '種類を選んでください' };
+  if (f.kind === 'scan' && (f.sizePreset === null || !SIZE_PRESETS.some((p) => p.value === f.sizePreset))) return { field: 'size', text: '書類の大きさを選んでください' };
+  return validDate(f.receivedOn) && f.receivedOn <= today ? null : { field: 'received-on', text: '受領日を今日までの日付にしてください' };
 }
 
-// サーバーの reason を利用者向けの文に直す。知らないものはそのまま出す。
+// 送信ボタンを押せるか。
+export const canSend = (f: Fields, today: string): boolean => missingField(f, today) === null;
+
+// サーバーの reason を利用者向けの文に直す。本文の無い応答は http_<status>（queue/queue.ts）。知らない理由は、調べられるよう番号や符号を添える。
 const REASONS: Record<string, string> = {
   network: '通信できません。オンラインに戻ると自動で再送します。',
   unauthenticated: '認証できません。Tailscale の接続を確認してください。',
@@ -80,5 +84,10 @@ const REASONS: Record<string, string> = {
 
 export function reasonText(reason: string | null): string {
   if (reason === null) return '';
-  return REASONS[reason] ?? reason;
+  const known = REASONS[reason];
+  if (known) return known;
+  const status = /^http_(\d+)$/.exec(reason)?.[1];
+  if (status && Number(status) >= 500) return 'サーバーが応答できません。時間をおいて再送してください。';
+  if (status === '429' || status === '408') return 'サーバーが混み合っています。時間をおいて再送してください。';
+  return `サーバーが受け付けませんでした。入力とファイルを確かめて、もう一度送ってください（${status ? `HTTP ${status}` : reason}）。`;
 }

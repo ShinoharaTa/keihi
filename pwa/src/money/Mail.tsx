@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getJson, postJson } from '../api.ts';
 import { dateShort, failText, MAIL_ATTENTION_URL, mailAttachmentText, mailStateText, mailSyncText, type MailMessage, type MailPage } from './model.ts';
-import { ScreenHead } from './Money.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
 
 function MailRow({ m, today }: { m: MailMessage; today: string }) {
   return (
@@ -34,7 +34,7 @@ export function MailView({ page, today, busy, onSync }: { page: MailPage; today:
   return (
     <>
       <div class="m-pills">
-        <button type="button" class="m-btn" disabled={busy} onClick={onSync}>
+        <button type="button" class="btn" disabled={busy} onClick={onSync}>
           今すぐ取り込む
         </button>
       </div>

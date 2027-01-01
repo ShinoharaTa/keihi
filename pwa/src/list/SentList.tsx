@@ -62,14 +62,14 @@ export function SentDocs({ docs }: { docs: Doc[] }) {
   if (docs.length === 0) return <p class="empty">送信済みの書類はまだありません。「撮影」タブから取り込んでください。</p>;
   return (
     <>
-      <h2 class="list-head">最新 {SENT_LIMIT} 件まで（新しい順）</h2>
+      <h2 class="list-head">最新{SENT_LIMIT}件まで（新しい順）</h2>
       <ul class="list">
         {docs.map((d) => (
           <li class="item" key={d.id}>
             <DocLines d={d}>
-              <span class={d.status === 'needs_attention' ? 'badge badge-rejected' : 'badge'}>{statusLabel(d.status)}</span>
+              <span class={d.status === 'needs_attention' ? 'badge badge-warn' : 'sub nowrap'}>{statusLabel(d.status)}</span>
             </DocLines>
-            <p class="sub sub-small">
+            <p class="sub">
               {kindText(d.kind)}・<span class="nowrap">期限 {d.deadline_on}</span>
               {d.paper_required ? '・紙の原本を保管' : ''}
             </p>

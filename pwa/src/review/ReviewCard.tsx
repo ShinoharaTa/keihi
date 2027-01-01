@@ -182,10 +182,10 @@ export function ReviewCard({ card, busy, onDecide }: Props) {
       {isScan && <IntegrityCheck checked={checked} checkedAt={dm.integrity_checked_at ?? null} onChange={setChecked} />}
 
       {bar && (
-        <div class="bottom decision">
+        <div class="bottom">
           {missing.length > 0 && bar.actions.includes('approve') && <p class="sub">未入力: {missing.map((f) => FIELD_LABELS[f]).join('・')}</p>}
           {bar.actions.includes('approve') && (
-            <button type="button" class="btn btn-primary btn-big" disabled={busy || !canApprove(draft)} onClick={() => onDecide('approve', draft, isScan ? checked : undefined)}>
+            <button type="button" class="btn btn-primary" disabled={busy || !canApprove(draft)} onClick={() => onDecide('approve', draft, isScan ? checked : undefined)}>
               {ACTION_LABELS.approve}
             </button>
           )}
@@ -204,7 +204,7 @@ export function ReviewCard({ card, busy, onDecide }: Props) {
   );
 }
 
-// 1 つ選ぶボタンの並び（科目・支払手段）。見出しと、選択中（seg-on + aria-pressed）を出す。hooks を使わない。
+// 1 つ選ぶボタンの並び（科目・支払手段）。見出しと、選択中（aria-pressed）を出す。hooks を使わない。
 export type ChipOption = { key: string; label: string; on: boolean; dialog?: boolean; onClick: () => void };
 export function ChipGroup({ id, label, options }: { id: string; label: string; options: ChipOption[] }) {
   return (
@@ -214,7 +214,7 @@ export function ChipGroup({ id, label, options }: { id: string; label: string; o
       </div>
       <div class="chips" role="group" aria-labelledby={id}>
         {options.map((o) => (
-          <button type="button" key={o.key} class={o.on ? 'chip seg-on' : 'chip'} aria-pressed={o.on} aria-haspopup={o.dialog ? 'dialog' : undefined} onClick={o.onClick}>
+          <button type="button" key={o.key} class="chip" aria-pressed={o.on} aria-haspopup={o.dialog ? 'dialog' : undefined} onClick={o.onClick}>
             {o.label}
           </button>
         ))}
@@ -229,7 +229,7 @@ export function IntegrityCheck({ checked, checkedAt, onChange }: { checked: bool
   return (
     <label class="toggle">
       <input type="checkbox" checked={done || checked} disabled={done} onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)} />
-      <span>欠け・折れ・裏面を確認した</span>
+      <span>欠け・折れ・裏面を確認しました。</span>
       {done && <span class="sub">{integrityCheckedText(checkedAt)}</span>}
     </label>
   );

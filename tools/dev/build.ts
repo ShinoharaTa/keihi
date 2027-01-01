@@ -9,7 +9,8 @@ import { gzipSync } from 'node:zlib';
 
 export const GZIP_BUDGET = 60 * 1024;
 // 遅延チャンクの 1 本ごとの上限（KB）。キーは Vite の出力名の先頭（ハッシュを除く）。
-export const LAZY_LIMITS: Record<string, number> = { Money: 45 };
+// お金の画面は 1 画面ずつ分けたので、今は特別な上限のチャンクは無い。
+export const LAZY_LIMITS: Record<string, number> = {};
 export const LAZY_DEFAULT_LIMIT = 20;
 const DIST = 'pwa/dist';
 

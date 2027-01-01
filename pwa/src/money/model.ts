@@ -621,7 +621,7 @@ export function draftBody(d: ItemDraft): Record<string, unknown> | null {
 export function warningText(w: ForecastWarning, accountName: (id: string) => string): string {
   if (w.kind === 'no_balance') return `${accountName(w.account_id)} の残高がありません（0 円として計算しています）。`;
   if (w.kind === 'stale_balance') return `${accountName(w.account_id)} の残高が ${w.as_of_date} から更新されていません。`;
-  if (w.kind === 'tax_profile_missing') return '税・保険の見積もりが未設定です（予定 → 税・保険の見積もり）。';
+  if (w.kind === 'tax_profile_missing') return '税・保険の見積もりが未設定です（その他 → 税・保険）。';
   if (w.kind === 'consumption_tax_mode_unset') return '消費税は見通しに入っていません（方式が未設定）。';
   if (w.kind === 'special20_expired') return SPECIAL20_EXPIRED;
   if (w.kind === 'simplified_class_missing') return SIMPLIFIED_CLASS_MISSING;

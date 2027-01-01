@@ -7,7 +7,7 @@ import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../api.ts';
 import { CatBar, SixMonthBars, StackBar } from './Charts.tsx';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import {
   addMonth,
   categoryLabel,
@@ -28,7 +28,8 @@ import {
   type TxnPage,
   pageCount,
 } from './model.ts';
-import { ScreenHead, type Go } from './Money.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
+import type { Go } from '../nav/route.ts';
 
 export type Count = { n: number; more: boolean } | null;
 const countText = (c: Count) => (c ? `${c.n}${c.more ? '+' : ''}` : '');
@@ -182,7 +183,7 @@ export function MonthlyView({
           ))}
         </dl>
         {(shares[2]!.expense > 0 || (unset && unset.n > 0)) && (
-          <button type="button" class="m-btn m-btn-start" onClick={() => open({ tag: 'unset' })}>
+          <button type="button" class="btn btn-start" onClick={() => open({ tag: 'unset' })}>
             未設定{unset && unset.n > 0 ? `の ${countText(unset)} 件` : ''}をタグ付け
           </button>
         )}
@@ -231,7 +232,7 @@ export function MonthlyView({
 
 const countOf = (r: { ok: true; data: TxnPage } | { ok: false }): Count => (r.ok ? pageCount(r.data, 100) : null);
 
-export function Monthly({ today, cats, initialMonth, onBack, go }: { today: string; cats: Categories | null; initialMonth?: string; onBack: () => void; go: Go }) {
+export function Monthly({ today, cats, initialMonth, onMonth, onBack, go }: { today: string; cats: Categories | null; initialMonth?: string; onMonth?: (month: string) => void; onBack: () => void; go: Go }) {
   const cur = today.slice(0, 7);
   const [selected, setSelected] = useState(() => (initialMonth && initialMonth <= cur ? initialMonth : addMonth(cur, -1)));
   const [data, setData] = useState<{ months: MonthlySummary[]; uncat: Count; unset: Count } | null>(null);
@@ -259,7 +260,11 @@ export function Monthly({ today, cats, initialMonth, onBack, go }: { today: stri
     })();
   }, [selected, today]);
 
-  const select = (m: string) => setSelected(m > cur ? cur : m);
+  const select = (m: string) => {
+    const next = m > cur ? cur : m;
+    setSelected(next);
+    onMonth?.(next); // 再読み込みや「戻る」で同じ月に戻す
+  };
   return (
     <>
       <ScreenHead title="月次" onBack={onBack} />
@@ -267,7 +272,7 @@ export function Monthly({ today, cats, initialMonth, onBack, go }: { today: stri
       <div class="m-main">
         {msg && <p class="m-msg">{msg}</p>}
         {data ? (
-          <MonthlyView months={data.months} selected={selected} cats={cats} uncat={data.uncat} unset={data.unset} onSelect={select} onTxns={(filter) => go('txns', { filter })} onAnalysis={() => go('analysis', { month: selected, back: 'monthly' })} />
+          <MonthlyView months={data.months} selected={selected} cats={cats} uncat={data.uncat} unset={data.unset} onSelect={select} onTxns={(filter) => go('txns', { filter })} onAnalysis={() => go('analysis', { month: selected })} />
         ) : (
           !msg && <p class="m-empty">読み込み中…</p>
         )}
