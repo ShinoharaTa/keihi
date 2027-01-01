@@ -9,6 +9,35 @@ keihi の DB（スナップショット）と原本（objects/）を restic で�
 - 月 1: freee の証憑の照合（`src/backup/verifyRemote.ts`。worker から呼ぶ。§7）
 - **prune / forget はしない。** 古い restic のスナップショットは消さない（コードは許可リストで呼べないようにしてある）。
 
+## OCI（Proxmox CT 117）から Cloudflare R2 に送る場合
+
+イメージに restic・CA 証明書・CLI が入っている。以下の 5 行が R2 用の必須設定例。
+バケット専用の読み書き用キーを使い、パスワードは別途保管する。CT 設定とその控えの閲覧権限に注意する。
+
+```text
+lxc.environment.runtime: RESTIC_REPOSITORY=s3:https://<account_id>.r2.cloudflarestorage.com/<bucket>/keihi
+lxc.environment.runtime: RESTIC_PASSWORD=<暗号化パスワード>
+lxc.environment.runtime: AWS_ACCESS_KEY_ID=<アクセスキーID>
+lxc.environment.runtime: AWS_SECRET_ACCESS_KEY=<シークレットアクセスキー>
+lxc.environment.runtime: AWS_DEFAULT_REGION=auto
+```
+
+- 任意の `lxc.environment.runtime: KEIHI_BACKUP_SCHEDULE=03:30` は JST の HH:MM。`off` で停止する。初期化中は off にし、変更後は CT を再起動する。
+- `/config/secrets.env` があれば実行 uid 所有・0600 が必要。ファイルだけを読み、不足キーを環境変数で補わない。保存先は従来どおり config.toml の `[backup] repository` が優先。下の `restic init` は環境変数だけを使うため、保存先を重複設定しない。
+- Web が起動時に `RESTIC_REPOSITORY` を検出すると日次実行する。停止中の分は遡らない。ホストの timer は併用しない。コンテナ外の systemd 構成では明示的に時刻を指定しない限り従来の timer を使う。
+- 日次成功後、当四半期（JST の 1・4・7・10 月始まり）に audit_log の `backup.drill` 成功がなければ訓練する。失敗時は次回の日次成功時に再試行する。失敗した復元先は残るので /data の空き容量を確認する。
+
+CT 再起動後、環境変数を引き継ぎ、作業ディレクトリが /app になることを確認してから実行する。
+値は表示しない。作業ディレクトリが異なる場合はスクリプト名に `/app/` を付ける。
+初期化は新規リポジトリに一度だけ行い、手動の 2 コマンドで成功を確認してから定期実行を有効にする。
+
+```sh
+pct exec 117 -- sh -c 'pwd; test -n "$RESTIC_REPOSITORY" && test -n "$RESTIC_PASSWORD" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test "$AWS_DEFAULT_REGION" = auto'
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups restic init
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups node tools/backup/run.ts
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups node tools/backup/drill.ts
+```
+
 ## 1. restic を入れる（ユーザー領域。sudo 不要）
 
 apt の restic は古いことがあるので、GitHub release のバイナリを `~/.local/bin` に入れる。

@@ -1,4 +1,4 @@
-# ビルドコンテキストに入れないもの（イメージに要るのは package*.json・tsconfig.json・tools/dev・src・pwa・deploy/container だけ）
+# ビルドコンテキストに入れないもの（イメージに要るのは package*.json・tsconfig.json・tools/dev・tools/backup・src・pwa・deploy/container だけ）
 .git
 .github
 .claude
@@ -12,6 +12,7 @@ deploy/*
 poc
 tools/*
 !tools/dev
+!tools/backup
 *.md
 Dockerfile
 .dockerignore
