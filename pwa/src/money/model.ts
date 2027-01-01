@@ -206,7 +206,8 @@ export type Overview = {
   balances: { total: number; by_account: { account_id: string; name: string; kind: string; balance: number | null; as_of_date: string | null }[] };
   reserve: number;
   available: number;
-  untagged_count: number;
+  // null はクライアントだけの印: 代わりの計算で件数を読めなかった（0 件とは区別する）。
+  untagged_count: number | null;
   // クライアントだけの印: 代わりの計算で未設定が 100 件を超えた（「100+」と出す）。
   untagged_more?: boolean;
   // 領収書待ちの経費の明細の件数（今日の 12 か月前の月初〜今日。古いサーバーには無い）。
@@ -233,6 +234,9 @@ export function balanceSeries(months: BalanceHistory['months']): { month: string
 // GET /api/scheduled_items/upcoming の項目（台帳の項目 + 期日）。
 export type Upcoming = ScheduledItem & { due_date: string };
 
+// 一覧の読み込みの状態。error は 0 件と区別する（「ありません」と言い切らない）。
+export type LoadState = 'loading' | 'ok' | 'error';
+
 // ---- 表示の文言 ----
 
 export const TAG_LABELS: Record<Tag, string> = { business: '事業', private: '私用', unset: '未設定' };
@@ -243,7 +247,7 @@ export const VISIBILITY_LABELS: Record<McpVisibility, string> = { full: '明細�
 export const VISIBILITY_ORDER: readonly McpVisibility[] = ['none', 'summary', 'full'];
 export const SCHEDULE_CATEGORY_LABELS: Record<ScheduleCategory, string> = { tax: '税金', insurance: '保険', car: '車', savings: '積立', other: 'その他', income: '収入' };
 export const SCHEDULE_CATEGORIES: readonly ScheduleCategory[] = ['tax', 'insurance', 'car', 'savings', 'other', 'income'];
-export const RECURRENCE_LABELS: Record<Recurrence, string> = { once: '1 回', monthly: '毎月', bimonthly: '隔月', quarterly: '3 か月ごと', yearly: '毎年', biennial: '隔年' };
+export const RECURRENCE_LABELS: Record<Recurrence, string> = { once: '1 回だけ', monthly: '毎月', bimonthly: '2 か月ごと', quarterly: '3 か月ごと', yearly: '毎年', biennial: '2 年ごと' };
 export const RECURRENCES: readonly Recurrence[] = ['once', 'monthly', 'bimonthly', 'quarterly', 'yearly', 'biennial'];
 export const RECURRENCE_MONTHS: Record<Exclude<Recurrence, 'once'>, number> = { monthly: 1, bimonthly: 2, quarterly: 3, yearly: 12, biennial: 24 };
 export const DEFAULT_NOTIFY_DAYS = 14;
@@ -282,7 +286,7 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_end_date: '終わりの日が正しくありません。',
   invalid_notify_days_before: '知らせる日数は 0〜365 で入れてください。',
   end_before_anchor: '終わりの日は最初の支払日より後にしてください。',
-  invalid_category_for_direction: 'この分類はこの向きの予定には使えません。',
+  invalid_category_for_direction: 'この分類は、選んだ収支（支出・収入）の予定には使えません。',
   invalid_recurrence: '周期が正しくありません（「3 か月ごと」はサーバーの更新後に使えます）。',
   invalid_pattern: '摘要の文字が正しくありません。',
   invalid_card_settlement_account_id: '引落元の口座が正しくありません。',
@@ -306,10 +310,10 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_taxable_purchases: '課税仕入は 0 以上の整数で入れてください。',
   invalid_ideco: 'iDeCo は 0 以上の整数で入れてください。',
   invalid_kyosai: '小規模企業共済は 0 以上の整数で入れてください。',
-  already_linked: 'この証憑はもう紐付いています。',
-  not_linked: 'この証憑は紐付いていません。読み直してください。',
-  document_not_found: '証憑が見つかりませんでした。',
-  document_not_matchable: 'この証憑は却下・重複・私用のため紐付けられません。',
+  already_linked: 'この領収書はもう紐付いています。',
+  not_linked: 'この領収書は紐付いていません。読み直してください。',
+  document_not_found: '領収書が見つかりませんでした。',
+  document_not_matchable: 'この領収書は却下・重複・私用のため紐付けられません。',
   // 給与の 2 つはサーバーの応答に年が入らない。画面は taxYearBodies が年つきで先に止めるので、ここに来るのは画面を通さない保存だけ。
   invalid_salary_after_deduction: 'どれかの年で、給与所得控除後の金額が支払金額より大きくなっています。',
   salary_income_required: 'どれかの年で、源泉徴収税額・社会保険料等の金額だけが入っています。支払金額か給与所得控除後の金額も入れてください。',
@@ -318,11 +322,14 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_simplified_class: '事業区分は簡易課税のときだけ選べます。',
 };
 
+// 「時間をおいて…（HTTP n）」。何に失敗したかを先に書いてある所（ホームの取得の失敗）ではこれだけ添える。
+export const retryText = (status: number): string => (status === 0 ? '通信できません。電波の良い所でもう一度試してください。' : `時間をおいてもう一度試してください（HTTP ${status}）。`);
+
 export function failText(status: number, body?: unknown): string {
-  if (status === 0) return '通信できません。電波の良い所でもう一度試してください。';
+  if (status === 0) return retryText(0);
   const err = typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string' ? (body as { error: string }).error : null;
-  if (err) return ERROR_TEXT[err] ?? `受け付けられませんでした（${err}）`;
-  return `サーバーから読めませんでした（HTTP ${status}）`;
+  if (err) return ERROR_TEXT[err] ?? `受け付けられませんでした（${err}）。`;
+  return `処理できませんでした。${retryText(status)}`;
 }
 
 // ---- CSV の取り込み（POST /api/accounts/:id/import、src/bank/csv/import.ts） ----
@@ -374,7 +381,7 @@ export const CSV_ACCOUNT_KINDS: readonly { kind: AccountKind; label: string }[] 
 // month は月次から来たときの「その月」（TxnFilter.month）。year は経費の「直近 12 か月」から来たとき（今月を含む 12 か月）。
 // range は分析の画面（四半期・年）から来たときだけ（TxnFilter.range の from〜to）。
 export type Period = 'this' | 'last' | 'three' | 'all' | 'month' | 'year' | 'range';
-export const PERIOD_LABELS: Record<Exclude<Period, 'month' | 'year' | 'range'>, string> = { this: '今月', last: '先月', three: '3 か月', all: '全部' };
+export const PERIOD_LABELS: Record<Exclude<Period, 'month' | 'year' | 'range'>, string> = { this: '今月', last: '先月', three: '3 か月', all: 'すべて' };
 export const PERIODS: readonly Exclude<Period, 'month' | 'year' | 'range'>[] = ['this', 'last', 'three', 'all'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -426,6 +433,12 @@ export type TxnFilter = {
 export const emptyFilter = (): TxnFilter => ({ period: 'this', accountId: '', tag: '', category: '', q: '' });
 // 「絞り込み（n）」の n（期間は数えない）。
 export const filterCount = (f: TxnFilter) => [f.accountId, f.tag, f.category, f.q.trim()].filter((x) => x !== '').length;
+// 明細が 0 件のときの文。絞り込み中・期間だけ・まだ 1 件も無い、を分けて次の操作を案内する。
+export function txnsEmptyText(f: TxnFilter): string {
+  if (filterCount(f) > 0 || f.side || f.excluded || f.vendorKey || f.receipt) return '条件に合う明細はありません。絞り込みを変えてください。';
+  if (f.period !== 'all') return 'この期間の明細はありません。期間を変えるか、「口座」で同期してください。';
+  return '明細はまだありません。「口座」で同期するか、CSV を取り込んでください。';
+}
 export const UNCATEGORIZED_QUERY = 'none';
 export const TXN_PAGE = 50;
 
@@ -751,7 +764,7 @@ export function overviewFallback(x: {
   accounts: Account[];
   cf: Forecast | null;
   month: MonthlySummary | null;
-  untagged: { n: number; more: boolean };
+  untagged: { n: number; more: boolean } | null;
   candidates: number;
   lastOkAt: string | null;
 }): Overview | null {
@@ -767,8 +780,8 @@ export function overviewFallback(x: {
     balances: { total: x.cf.opening_balance, by_account: byAccount },
     reserve: x.cf.reserve,
     available: x.cf.opening_balance - x.cf.reserve,
-    untagged_count: x.untagged.n,
-    untagged_more: x.untagged.more,
+    untagged_count: x.untagged?.n ?? null,
+    untagged_more: x.untagged?.more ?? false,
     cards_without_settlement: x.accounts.filter(needsSettlement).map((a) => ({ account_id: a.id, name: a.name })),
     open_candidates: x.candidates,
     this_month: {
@@ -813,7 +826,7 @@ export type Notice =
 export function notices(o: Overview, cf: Forecast | null): Notice[] {
   const out: Notice[] = o.cards_without_settlement.map((c) => ({ kind: 'card_settlement' as const, accountId: c.account_id, name: c.name }));
   if (o.open_candidates > 0) out.push({ kind: 'candidates', count: o.open_candidates });
-  if (o.untagged_count > 0) out.push({ kind: 'untagged', count: o.untagged_count, more: o.untagged_more === true });
+  if (o.untagged_count !== null && o.untagged_count > 0) out.push({ kind: 'untagged', count: o.untagged_count, more: o.untagged_more === true });
   if (cf && noIncome(cf)) out.push({ kind: 'no_income' });
   return out;
 }
@@ -1702,11 +1715,11 @@ export function simNotices(r: Pick<TaxSimResponse, 'year' | 'warnings' | 'assump
 // ---- 照合・経費の一覧（docs/cashflow.md §16・§16.1。src/bank/match.ts・src/expenses/summary.ts） ----
 
 export type ReceiptStatus = 'matched' | 'pending_review' | 'candidate' | 'waiting';
-export const RECEIPT_LABELS: Record<ReceiptStatus, string> = { matched: '証憑', pending_review: '確認待ち', candidate: '候補', waiting: '待ち' };
-// 明細の行の右の印。経費でなく未設定で、証憑が紐付いていれば「証憑あり・未タグ」。どれでもなければ出さない。
+export const RECEIPT_LABELS: Record<ReceiptStatus, string> = { matched: '領収書', pending_review: '確認待ち', candidate: '候補', waiting: '待ち' };
+// 明細の行の右の印。経費でなく未設定で、証憑が紐付いていれば「領収書あり・未タグ」。どれでもなければ出さない。
 export function receiptMark(t: Txn): { kind: ReceiptStatus | 'hint'; label: string } | null {
   if (t.receipt) return { kind: t.receipt, label: RECEIPT_LABELS[t.receipt] };
-  if (t.tag === 'unset' && t.receipt_hint) return { kind: 'hint', label: '証憑あり・未タグ' };
+  if (t.tag === 'unset' && t.receipt_hint) return { kind: 'hint', label: '領収書あり・未タグ' };
   return null;
 }
 

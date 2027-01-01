@@ -35,6 +35,7 @@ import {
   type Candidate,
   type Categories,
   type Forecast,
+  type LoadState,
   type MailStatus,
   type MonthlySummary,
   type Notice,
@@ -42,6 +43,7 @@ import {
   type TxnPage,
   type Upcoming,
   pageCount,
+  retryText,
 } from './model.ts';
 import type { Go } from './Money.tsx';
 
@@ -54,8 +56,24 @@ export type HomeData = {
   status: BankStatus[];
   // GET /api/mail/status（無い・読めなければ null）。
   mail?: MailStatus | null;
+  // 読めなかった理由（retryText）。overview か未設定の件数を読めなかったときに、再読み込みのボタンと一緒に出す。
+  error?: string;
 };
 
+// 読めなかったものを言い切らずに出す。再読み込みは画面を開き直す（go('home')。口座も読み直す）。同期とは別の操作。
+function LoadError({ text, reason, onReload }: { text: string; reason?: string; onReload: () => void }) {
+  return (
+    <div class="m-msg m-loaderr" role="alert">
+      <b>{text}</b>
+      {reason && <span>{reason}</span>}
+      <button type="button" class="m-btn" onClick={onReload}>
+        再読み込み
+      </button>
+    </div>
+  );
+}
+
+const ACCOUNTS_FAILED = '口座を取得できませんでした';
 const Chev = () => <Icon name="next" size={18} class="m-chev" />;
 
 function NoticeItem({ n, go }: { n: Notice; go: Go }) {
@@ -108,7 +126,7 @@ function NavRow({ title, sub, warn, count, onClick }: { title: string; sub: stri
   );
 }
 
-export function HomeView({ today, d, accounts, cats, go }: { today: string; d: HomeData; accounts: Account[]; cats: Categories | null; go: Go }) {
+export function HomeView({ today, d, accounts, accountsState = 'ok', cats, go }: { today: string; d: HomeData; accounts: Account[]; accountsState?: LoadState; cats: Categories | null; go: Go }) {
   const { o, cf } = d;
   const month = today.slice(0, 7);
   const last = addMonth(month, -1);
@@ -125,7 +143,7 @@ export function HomeView({ today, d, accounts, cats, go }: { today: string; d: H
   const stopped = accounts.filter(
     (a) => a.active && linkStopped(d.status.find((s) => s.account_id === a.id)?.remote_sync_status ?? a.sync_status?.remote_sync_status),
   ).length;
-  const acctLine = [
+  const acctParts = [
     `${accounts.filter((a) => a.active).length} 口座`,
     errors > 0 ? `同期エラー ${errors} 件` : null,
     stopped > 0 ? `口座連携の停止 ${stopped} 件` : null,
@@ -136,6 +154,9 @@ export function HomeView({ today, d, accounts, cats, go }: { today: string; d: H
   ]
     .filter(Boolean)
     .join('・');
+  const acctLine = accounts.length > 0 || accountsState === 'ok' ? acctParts : accountsState === 'error' ? ACCOUNTS_FAILED : '読み込み中…';
+  // null は読めなかった（0 件とは言わない）。
+  const untaggedKnown = o !== null && o.untagged_count !== null;
   const untagged = o?.untagged_count ?? 0;
   const untaggedText = `${untagged}${o?.untagged_more ? '+' : ''}`;
   const waiting = o?.receipt_waiting_count ?? 0;
@@ -163,8 +184,9 @@ export function HomeView({ today, d, accounts, cats, go }: { today: string; d: H
           {cardsUsed > 0 && <p class="m-note">カードの今月の利用 {yen(cardsUsed)} 円はまだ残高から引かれていません。</p>}
         </section>
       ) : (
-        <p class="m-msg">残高を読めませんでした。口座の同期を確かめてください。</p>
+        <LoadError text="残高と未設定の件数を取得できませんでした。" reason={d.error} onReload={() => go('home')} />
       )}
+      {o && !untaggedKnown && <LoadError text="未設定の件数を取得できませんでした。" reason={d.error} onReload={() => go('home')} />}
 
       {o && band && (
         <section class="m-card m-gap14" aria-labelledby="m-thismonth">
@@ -266,29 +288,30 @@ export function HomeView({ today, d, accounts, cats, go }: { today: string; d: H
         <NavRow title="分析" sub="月・四半期・年ごとのカテゴリと事業/私用" onClick={() => go('analysis')} />
         <NavRow
           title="明細"
-          sub={untagged > 0 ? `事業/私用が未設定 ${untaggedText} 件` : '未設定はありません'}
+          sub={!untaggedKnown ? '未設定件数を取得できませんでした' : untagged > 0 ? `事業/私用が未設定 ${untaggedText} 件` : '未設定はありません'}
+          warn={!untaggedKnown}
           count={untagged > 0 ? untaggedText : undefined}
           onClick={() => go('txns', untagged > 0 ? { filter: { period: 'all', tag: 'unset' } } : {})}
         />
         <NavRow
           title="経費"
-          sub={waiting > 0 ? waitingText(waiting) : '事業の支出を相手ごとに'}
-          warn={waiting > 0}
+          sub={o === null ? '領収書待ちの件数を取得できませんでした' : waiting > 0 ? waitingText(waiting) : '事業の支出を相手ごとに'}
+          warn={o === null || waiting > 0}
           count={waiting > 0 ? String(waiting) : undefined}
           onClick={() => go('expenses', waiting > 0 ? { receipt: 'waiting' } : {})}
         />
         {mailN > 0 && <NavRow title="メール" sub={mailAttentionText(mailN)} warn count={String(mailN)} onClick={() => go('mail')} />}
         <NavRow title="見通し" sub={cf && v ? (cf.first_shortfall_month ? `${cf.first_shortfall_month} に残す額を下回る見込み` : v.title) : '36 か月の残高の見通し'} warn={v?.short} onClick={() => go('forecast')} />
         <NavRow title="予定" sub={next ? `次: ${md(next.due_date)} ${next.name} ${yen(next.amount)}` : '税金・保険などの予定'} onClick={() => go('schedule')} />
-        <NavRow title="口座" sub={acctLine} warn={errors > 0} onClick={() => go('accounts')} />
+        <NavRow title="口座" sub={acctLine} warn={errors > 0 || acctLine === ACCOUNTS_FAILED} onClick={() => go('accounts')} />
       </nav>
     </>
   );
 }
 
-type Raw = Omit<HomeData, 'o'> & { o: Overview | null; fallback: boolean; untagged: { n: number; more: boolean }; candidates: number };
+type Raw = Omit<HomeData, 'o'> & { o: Overview | null; fallback: boolean; untagged: { n: number; more: boolean } | null; candidates: number };
 
-export function Home({ today, accounts, cats, go }: { today: string; accounts: Account[]; cats: Categories | null; go: Go }) {
+export function Home({ today, accounts, accountsState, cats, go }: { today: string; accounts: Account[]; accountsState: LoadState; cats: Categories | null; go: Go }) {
   const [raw, setRaw] = useState<Raw | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -313,8 +336,7 @@ export function Home({ today, accounts, cats, go }: { today: string; accounts: A
         ? [null, null]
         : await Promise.all([getJson<TxnPage>('/api/bank_txns?tag=unset&limit=100'), getJson<{ candidates: Candidate[] }>('/api/recurrence_candidates?state=open')]);
       if (!live) return;
-      if (!o.ok && !fallback) setMsg(failText(o.status, o.body));
-      else if (fallback && !cf.ok) setMsg(failText(cf.status, cf.body));
+      const bad = !o.ok && !fallback ? o : fallback && !cf.ok ? cf : u && !u.ok ? u : null;
       setRaw({
         o: o.ok ? o.data : null,
         history: h.ok ? h.data : null,
@@ -323,8 +345,9 @@ export function Home({ today, accounts, cats, go }: { today: string; accounts: A
         upcoming: up.ok ? up.data.items : [],
         status: st.ok ? st.data.accounts : [],
         mail: ml.ok ? ml.data : null,
+        error: bad ? retryText(bad.status) : undefined,
         fallback,
-        untagged: u?.ok ? pageCount(u.data, 100) : { n: 0, more: false },
+        untagged: u?.ok ? pageCount(u.data, 100) : null,
         candidates: c?.ok ? c.data.candidates.length : 0,
       });
     })();
@@ -376,7 +399,7 @@ export function Home({ today, accounts, cats, go }: { today: string; accounts: A
             {msg}
           </p>
         )}
-        {d ? <HomeView today={today} d={d} accounts={accounts} cats={cats} go={go} /> : <p class="m-empty">読み込み中…</p>}
+        {d ? <HomeView today={today} d={d} accounts={accounts} accountsState={accountsState} cats={cats} go={go} /> : <p class="m-empty">読み込み中…</p>}
       </div>
     </>
   );

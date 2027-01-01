@@ -1,10 +1,11 @@
 // 種類・サイズ・受領日・no_ai・force の入力。撮影画面と送信待ち（draft / rejected）の両方で使う。
 import { KINDS, SIZE_PRESETS, type Fields } from './form.ts';
 
-type Props = { fields: Fields; today: string; onChange: (f: Fields) => void };
+// onChange には変えた項目だけを渡す（描いた時の古い値で、親が直した受領日などを上書きしないため）。
+// disabled は保存中（入力を変えても、もう送る内容には入らない）。
+type Props = { fields: Fields; today: string; disabled?: boolean; onChange: (patch: Partial<Fields>) => void };
 
-export function FieldsEditor({ fields, today, onChange }: Props) {
-  const set = (patch: Partial<Fields>) => onChange({ ...fields, ...patch });
+export function FieldsEditor({ fields, today, disabled = false, onChange }: Props) {
   return (
     <div class="fields">
       <div class="label">種類（必須）</div>
@@ -14,8 +15,9 @@ export function FieldsEditor({ fields, today, onChange }: Props) {
             type="button"
             key={k.value}
             class={fields.kind === k.value ? 'seg-on' : ''}
+            disabled={disabled}
             aria-pressed={fields.kind === k.value}
-            onClick={() => set({ kind: k.value, sizePreset: k.value === 'scan' ? fields.sizePreset : null })}
+            onClick={() => onChange({ kind: k.value, sizePreset: k.value === 'scan' ? fields.sizePreset : null })}
           >
             {k.label}
           </button>
@@ -30,8 +32,9 @@ export function FieldsEditor({ fields, today, onChange }: Props) {
                 type="button"
                 key={p.value}
                 class={fields.sizePreset === p.value ? 'seg-on' : ''}
+                disabled={disabled}
                 aria-pressed={fields.sizePreset === p.value}
-                onClick={() => set({ sizePreset: p.value })}
+                onClick={() => onChange({ sizePreset: p.value })}
               >
                 {p.label}
               </button>
@@ -47,15 +50,16 @@ export function FieldsEditor({ fields, today, onChange }: Props) {
         class="date"
         type="date"
         max={today}
+        disabled={disabled}
         value={fields.receivedOn}
-        onInput={(e) => set({ receivedOn: (e.currentTarget as HTMLInputElement).value })}
+        onInput={(e) => onChange({ receivedOn: (e.currentTarget as HTMLInputElement).value })}
       />
       <label class="toggle">
-        <input type="checkbox" checked={fields.noAi} onChange={(e) => set({ noAi: (e.currentTarget as HTMLInputElement).checked })} />
+        <input type="checkbox" disabled={disabled} checked={fields.noAi} onChange={(e) => onChange({ noAi: (e.currentTarget as HTMLInputElement).checked })} />
         <span>AI に送らない（手で入力する）</span>
       </label>
       <label class="toggle">
-        <input type="checkbox" checked={fields.force} onChange={(e) => set({ force: (e.currentTarget as HTMLInputElement).checked })} />
+        <input type="checkbox" disabled={disabled} checked={fields.force} onChange={(e) => onChange({ force: (e.currentTarget as HTMLInputElement).checked })} />
         <span>要件を満たさなくても受け付ける（紙の原本を保管する）</span>
       </label>
     </div>

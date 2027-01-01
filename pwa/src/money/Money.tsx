@@ -18,7 +18,7 @@ import { Accounts } from './Accounts.tsx';
 import { Cashflow } from './Cashflow.tsx';
 import { Home } from './Home.tsx';
 import { Icon } from './Icons.tsx';
-import type { Account, Categories, Direction, TxnFilter } from './model.ts';
+import type { Account, Categories, Direction, LoadState, TxnFilter } from './model.ts';
 import { Monthly } from './Monthly.tsx';
 import { Schedule } from './Schedule.tsx';
 import { Tax } from './Tax.tsx';
@@ -78,6 +78,7 @@ export function Money({ today, onCapture }: { today: string; onCapture?: () => v
   const [nav, setNav] = useState<{ view: MoneyView; intent: Intent; key: number }>({ view: 'home', intent: {}, key: 0 });
   const [locked, setLocked] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountsState, setAccountsState] = useState<LoadState>('loading');
   const [cats, setCats] = useState<Categories | null>(null);
   const [expenses, setExpenses] = useState<ExpensesComponent | 'error' | null>(null);
   const [mail, setMail] = useState<MailComponent | 'error' | null>(null);
@@ -93,6 +94,7 @@ export function Money({ today, onCapture }: { today: string; onCapture?: () => v
   const loadAccounts = useCallback(async () => {
     const r = await getJson<{ accounts: Account[] }>('/api/accounts');
     if (r.ok) setAccounts(r.data.accounts);
+    setAccountsState(r.ok ? 'ok' : 'error');
   }, []);
 
   const loadCats = useCallback(async () => {
@@ -143,7 +145,7 @@ export function Money({ today, onCapture }: { today: string; onCapture?: () => v
   const { view, intent, key } = nav;
   return (
     <section class="m">
-      {view === 'home' && <Home key={key} today={today} accounts={accounts} cats={cats} go={go} />}
+      {view === 'home' && <Home key={key} today={today} accounts={accounts} accountsState={accountsState} cats={cats} go={go} />}
       {view === 'monthly' && <Monthly key={key} today={today} cats={cats} initialMonth={intent.month} onBack={home} go={go} />}
       {view === 'txns' && <Txns key={key} today={today} accounts={accounts} cats={cats} initial={intent.filter} onBack={home} onCapture={onCapture} onCatsChanged={loadCats} />}
       {view === 'expenses' &&
@@ -172,7 +174,7 @@ export function Money({ today, onCapture }: { today: string; onCapture?: () => v
       {view === 'mail' && (typeof mail === 'function' ? h(mail, { key, today, onBack: home }) : <Pending label="メール" failed={mail === 'error'} />)}
       {view === 'forecast' && <Cashflow key={key} accounts={accounts} focus={intent.month} onBack={home} go={go} />}
       {view === 'schedule' && <Schedule key={key} today={today} accounts={accounts} addDirection={intent.add} locked={locked} onLock={setLocked} onBack={home} onTax={() => go('tax')} onTaxSim={() => go('tax_sim', { back: 'schedule' })} />}
-      {view === 'accounts' && <Accounts key={key} today={today} accounts={accounts} focus={intent.account} locked={locked} onChanged={loadAccounts} onLock={setLocked} onBack={home} />}
+      {view === 'accounts' && <Accounts key={key} today={today} accounts={accounts} accountsState={accountsState} focus={intent.account} locked={locked} onChanged={loadAccounts} onLock={setLocked} onBack={home} />}
       {view === 'tax' && <Tax key={key} today={today} accounts={accounts} locked={locked} onLock={setLocked} onBack={() => go('schedule')} onSim={() => go('tax_sim', { back: 'tax' })} />}
       {view === 'tax_sim' && (
         typeof taxSim === 'function' ? (

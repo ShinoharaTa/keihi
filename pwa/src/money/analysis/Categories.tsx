@@ -19,7 +19,7 @@ const UNARCHIVABLE = 'other';
 
 const editTitle = (e: CatEdit, cats: Cats | null) => {
   const label = cats?.items.find((c) => c.id === e.id)?.label ?? '';
-  return e.kind === 'new' ? '新しいカテゴリ' : e.kind === 'rename' ? `名前を変える（${label}）` : `色を変える（${label}）`;
+  return e.kind === 'new' ? '新しいカテゴリ' : e.kind === 'rename' ? `名前を変更（${label}）` : `色を変更（${label}）`;
 };
 
 // 隣と入れ替えるときの 2 件の PATCH（同じ sort_order なら動かす側を 1 つずらす）。
@@ -72,7 +72,7 @@ function CatRow({
           下へ
         </button>
         <button type="button" class="m-btn" disabled={busy} onClick={() => onEdit('rename')}>
-          改名
+          名前を変更
         </button>
         <button type="button" class="m-btn" disabled={busy} onClick={() => onEdit('color')}>
           色
@@ -137,7 +137,7 @@ export function CategoriesView({
               使っているカテゴリ（{active.length}）
             </h2>
             <button type="button" class="m-btn m-btn-primary" disabled={busy} onClick={onNew}>
-              新しく作る
+              追加
             </button>
           </div>
           <ul class="m-catman-list">
@@ -160,7 +160,7 @@ export function CategoriesView({
       {cats && archived.length > 0 && (
         <section class="m-card">
           <button type="button" class="m-catman-fold" aria-expanded={archivedOpen} aria-controls="m-catman-archived" onClick={() => onArchivedOpen(!archivedOpen)}>
-            アーカイブ済み ({archived.length})
+            アーカイブ済み（{archived.length}）
           </button>
           {archivedOpen && (
             <ul class="m-catman-list" id="m-catman-archived">
@@ -187,11 +187,12 @@ export function CategoriesView({
         <Sheet id="m-catman-edit" title={editTitle(edit, cats)} onClose={onCancel}>
           <CategoryForm
             idp="m-catman-form"
+            categoryId={edit.id}
             draft={edit.draft}
             showLabel={edit.kind !== 'color'}
             showColor={edit.kind !== 'rename'}
             busy={busy}
-            submitLabel={edit.kind === 'new' ? '作る' : '変える'}
+            submitLabel={edit.kind === 'new' ? '追加' : '保存'}
             onDraft={onDraft}
             onSubmit={onSubmit}
             onCancel={onCancel}

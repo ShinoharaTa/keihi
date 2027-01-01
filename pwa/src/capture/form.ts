@@ -61,21 +61,21 @@ export function canSend(f: Fields, today: string): boolean {
 
 // サーバーの reason を利用者向けの文に直す。知らないものはそのまま出す。
 const REASONS: Record<string, string> = {
-  network: '通信できない（オンラインに戻ったら再送する）',
-  unauthenticated: '認証できない（Tailscale を確認）',
-  forbidden: '設定エラー: このユーザーは許可されていない（サーバーの許可ユーザーを確認）',
-  invalid_origin: '設定エラー: 送信元が許可されていない（サーバーの許可ホストを確認）',
-  too_large: 'ファイルが大きすぎる',
-  unsupported_media_type: '対応していない形式（JPEG・PNG・PDF のみ）',
-  kind_required: '種類を選んでいない',
-  size_preset_required: 'サイズを選んでいない',
-  invalid_received_on: '受領日が正しくない',
-  received_on_in_future: '受領日が未来になっている',
-  invalid_image: '画像を読めない',
-  resolution_too_low: '解像度が足りない（近づいて撮り直すか、受け付けて紙原本を保管）',
-  grayscale_or_low_bit_depth: 'カラーではない（撮り直すか、受け付けて紙原本を保管）',
-  scan_requires_image: '紙の書類は画像で送る（PDF は受け付けて紙原本を保管するときだけ）',
-  file_required: 'ファイルが無い',
+  network: '通信できません。オンラインに戻ると自動で再送します。',
+  unauthenticated: '認証できません。Tailscale の接続を確認してください。',
+  forbidden: 'このユーザーは許可されていません。サーバーの許可ユーザーの設定を確認してください。',
+  invalid_origin: 'この送信元は許可されていません。サーバーの許可ホストの設定を確認してください。',
+  too_large: 'ファイルが大きすぎます。小さいファイルを選んでください。',
+  unsupported_media_type: '対応していない形式です。JPEG・PNG・PDF のどれかを選んでください。',
+  kind_required: '種類を選んでください。',
+  size_preset_required: '書類の大きさを選んでください。',
+  invalid_received_on: '受領日が正しくありません。',
+  received_on_in_future: '受領日が未来の日付です。今日までの日付を選んでください。',
+  invalid_image: '画像を読み込めませんでした。別のファイルを選ぶか、撮り直してください。',
+  resolution_too_low: '解像度が足りません。近づいて撮り直すか、「要件を満たさなくても受け付ける」を選んで紙の原本を保管してください。',
+  grayscale_or_low_bit_depth: 'カラーの画像ではありません。カラーで撮り直すか、「要件を満たさなくても受け付ける」を選んで紙の原本を保管してください。',
+  scan_requires_image: '紙の書類は画像で送ってください。PDF で送るときは「要件を満たさなくても受け付ける」を選び、紙の原本を保管してください。',
+  file_required: 'ファイルがありません。選び直してください。',
 };
 
 export function reasonText(reason: string | null): string {

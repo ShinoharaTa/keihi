@@ -119,6 +119,11 @@ export function isUrgent(days: number): boolean {
   return days <= 2;
 }
 
+// 読み込みの失敗の文（status 0 は通信できなかった）。
+export function readFailText(what: string, status: number): string {
+  return status === 0 ? '通信できませんでした。電波の良い所で開き直してください。' : `${what}を読み込めませんでした。時間をおいて開き直してください（HTTP ${status}）。`;
+}
+
 // 確定 API の失敗を画面の文に直す。
 export function errorText(status: number, body: unknown): string {
   const b = (typeof body === 'object' && body !== null ? body : {}) as { reason?: unknown; fields?: unknown; messages?: unknown };

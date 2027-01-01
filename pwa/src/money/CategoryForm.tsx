@@ -1,6 +1,7 @@
-// カテゴリの名前と色の入力（描画だけ。hooks は使わない）。一括の「新しく作る…」（BulkBar.tsx の CategoryPicker）と
-// カテゴリの管理（analysis/Categories.tsx）の「新しく作る」「改名」「色」で使う。label・color のどちらかだけ出すこともできる（null で隠す）。
+// カテゴリの名前と色の入力（描画だけ。hooks は使わない）。一括の「カテゴリを追加…」（BulkBar.tsx の CategoryPicker）と
+// カテゴリの管理（analysis/Categories.tsx）の「追加」「名前を変更」「色」で使う。label・color のどちらかだけ出すこともできる（null で隠す）。
 // 色は 12 色（style.css の k-0〜k-11）から 1 つ。送信は POST / PATCH /api/categories（呼ぶ側）。
+import { colorClass } from './analysis/colors.ts';
 import { CATEGORY_COLORS, CATEGORY_LABEL_MAX } from './model.ts';
 
 export type CategoryDraft = { label: string; color: number; error: string };
@@ -11,6 +12,7 @@ export const Dot = ({ cls }: { cls: string }) => <span class={`m-dot ${cls}`} ar
 
 export function CategoryForm({
   idp,
+  categoryId = null,
   draft,
   showLabel = true,
   showColor = true,
@@ -22,6 +24,8 @@ export function CategoryForm({
 }: {
   // id の接頭辞（同じ画面に 2 つ出しても重ならないように）
   idp: string;
+  // 直しているカテゴリ（新しく作るときは null）。「その他」だけ色 1 が灰色になる（colors.ts）
+  categoryId?: string | null;
   draft: CategoryDraft;
   showLabel?: boolean;
   showColor?: boolean;
@@ -57,7 +61,7 @@ export function CategoryForm({
           <legend>色</legend>
           <div class="m-colors">
             {Array.from({ length: CATEGORY_COLORS }, (_, i) => (
-              <button type="button" key={i} class={`k-${i}`} aria-label={`色 ${i + 1}`} aria-pressed={draft.color === i} onClick={() => onDraft({ ...draft, color: i, error: '' })} />
+              <button type="button" key={i} class={colorClass(categoryId, i)} aria-label={`色 ${i + 1}`} aria-pressed={draft.color === i} onClick={() => onDraft({ ...draft, color: i, error: '' })} />
             ))}
           </div>
         </fieldset>

@@ -1,4 +1,4 @@
-exports[`SSR スナップショット（選択モード・一括） > カテゴリの一覧の「新しく作る…」と名前・色の入力（wide=false / true）。同じ項目・同じボタン。アーカイブ済みは出さない 1`] = `
+exports[`SSR スナップショット（選択モード・一括） > カテゴリの一覧の「カテゴリを追加…」と名前・色の入力（wide=false / true）。同じ項目・同じボタン。アーカイブ済みは出さない 1`] = `
 [
   "<div class=\\"m-scrim\\"></div>",
   "<section class=\\"m-sheet\\" role=\\"dialog\\" aria-modal=\\"true\\" aria-labelledby=\\"m-catpick-title\\"><div class=\\"m-grip\\" aria-hidden=\\"true\\"><span></span></div>",
@@ -8,7 +8,7 @@ exports[`SSR スナップショット（選択モード・一括） > カテゴ�
   "<button type=\\"button\\"><span class=\\"m-dot k-1\\" aria-hidden=\\"true\\"></span>日用品</button>",
   "<button type=\\"button\\"><span class=\\"m-dot k-3\\" aria-hidden=\\"true\\"></span>通信</button>",
   "<button type=\\"button\\">未分類</button>",
-  "<button type=\\"button\\" class=\\"m-catnew\\">新しく作る…</button>",
+  "<button type=\\"button\\" class=\\"m-catnew\\">カテゴリを追加…</button>",
   "</div>",
   "</div>",
   "</section>",
@@ -17,7 +17,7 @@ exports[`SSR スナップショット（選択モード・一括） > カテゴ�
   "<button type=\\"button\\"><span class=\\"m-dot k-1\\" aria-hidden=\\"true\\"></span>日用品</button>",
   "<button type=\\"button\\"><span class=\\"m-dot k-3\\" aria-hidden=\\"true\\"></span>通信</button>",
   "<button type=\\"button\\">未分類</button>",
-  "<button type=\\"button\\" class=\\"m-catnew\\">新しく作る…</button>",
+  "<button type=\\"button\\" class=\\"m-catnew\\">カテゴリを追加…</button>",
   "</div>",
   "</div>",
   "<div class=\\"m-scrim\\"></div>",
@@ -178,16 +178,16 @@ exports[`SSR スナップショット（選択モード・一括） > 操作の�
 ]
 `;
 
-exports[`SSR スナップショット（選択モード・一括） > 結果の帯: 「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・消す」。同じ文と同じボタン 1`] = `
+exports[`SSR スナップショット（選択モード・一括） > 結果の帯: 「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・削除」。同じ文と同じボタン 1`] = `
 [
   "<div class=\\"m-bulknote\\" role=\\"status\\"><p><span>12 件を変えました（3 件は変わらず）</span><button type=\\"button\\" class=\\"m-bulknote-act\\">元に戻す</button>",
   "</p>",
-  "<p><span>ルールを 1 件作りました</span><button type=\\"button\\" class=\\"m-bulknote-act\\">消す</button>",
+  "<p><span>ルールを 1 件作りました</span><button type=\\"button\\" class=\\"m-bulknote-act\\">削除</button>",
   "</p>",
   "</div>",
   "<div class=\\"m-bulknote m-bulknote-wide\\" role=\\"status\\"><p><span>12 件を変えました（3 件は変わらず）</span><button type=\\"button\\" class=\\"m-bulknote-act\\">元に戻す</button>",
   "</p>",
-  "<p><span>ルールを 1 件作りました</span><button type=\\"button\\" class=\\"m-bulknote-act\\">消す</button>",
+  "<p><span>ルールを 1 件作りました</span><button type=\\"button\\" class=\\"m-bulknote-act\\">削除</button>",
   "</p>",
   "</div>",
   "<div class=\\"m-bulknote\\" role=\\"status\\"><p><span>10 件を元に戻しました（2 件は後から変更済みのため戻せません）</span></p>",
