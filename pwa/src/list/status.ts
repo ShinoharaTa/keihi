@@ -1,7 +1,7 @@
 // documents.status の日本語の表示。値はサーバーの src/review/confirm.ts（STATUS_OF）・src/deals/stateMachine.ts（DOCUMENT_STATUS）・src/worker/handlers/extract.ts。
 const STATUS_LABELS: Record<string, string> = {
   received: '受付済み',
-  needs_review: '確認待ち',
+  needs_review: '要確認',
   needs_attention: '要対応',
   approved: '確定済み',
   sent: 'freee 送信済み',

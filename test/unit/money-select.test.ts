@@ -318,7 +318,7 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     assert.deepEqual(buttonTexts(tools), ['絞り込み結果をすべて選択（50+ 件）', '直前の一括を元に戻す']);
     assert.match(tools, /500 件までです。絞り込んでください。/);
     const busy = html(m.SelectTools!, { filtered: '50+', busy: true, notice: '', undoLast: false, onFiltered: noop, onUndoLast: noop });
-    assert.match(busy, /<button type="button" class="m-btn" disabled>絞り込み結果をすべて選択/);
+    assert.match(busy, /<button type="button" class="btn" disabled>絞り込み結果をすべて選択/);
     t.assert.snapshot(lines([phone, pc, pc0, pcAll, tools, busy].join('\n')));
   });
 

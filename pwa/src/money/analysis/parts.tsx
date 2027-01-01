@@ -3,7 +3,8 @@
 // 推移はインライン SVG（chart.ts の stackBars。外部ライブラリは使わない）。棒は押せる（role=button）。色は colors.ts の k-*。
 import type { ComponentChildren } from 'preact';
 import { r1, stackBars, type Plot } from '../chart.ts';
-import { Icon } from '../Icons.tsx';
+import { Choice } from '../../ui/Choice.tsx';
+import { Icon } from '../../ui/Icons.tsx';
 import { categoryLabel, dayLabel, KIND_LABELS, man, signedYen, TAG_LABELS, TAG_ORDER, yen, type Categories, type Tag, type Txn } from '../model.ts';
 import {
   COL_LABELS,
@@ -31,13 +32,7 @@ const count = (n: number) => `${n} 件`;
 export function PeriodSwitch({ span, label, canNext, onSpan, onShift }: { span: Span; label: string; canNext: boolean; onSpan: (s: Span) => void; onShift: (n: number) => void }) {
   return (
     <div class="m-an-period">
-      <div class="m-seg m-seg-3" role="group" aria-label="期間の種類">
-        {SPANS.map((s) => (
-          <button type="button" key={s} aria-pressed={span === s} onClick={() => onSpan(s)}>
-            {SPAN_LABELS[s]}
-          </button>
-        ))}
-      </div>
+      <Choice label="期間の種類" cols={3} options={SPANS.map((s) => ({ value: s, label: SPAN_LABELS[s] }))} value={span} onChange={onSpan} />
       <div class="m-an-step">
         <button type="button" class="m-icon" aria-label="前の期間" onClick={() => onShift(-1)}>
           <Icon name="back" size={22} />
@@ -56,21 +51,9 @@ export function FilterControls({ side, tag, onSide, onTag }: { side: Side; tag: 
   return (
     <div class="m-col">
       <span class="m-sub">収支</span>
-      <div class="m-seg m-seg-2" role="group" aria-label="収支">
-        {SIDES.map((s) => (
-          <button type="button" key={s} aria-pressed={side === s} onClick={() => onSide(s)}>
-            {SIDE_LABELS[s]}
-          </button>
-        ))}
-      </div>
+      <Choice label="収支" cols={2} options={SIDES.map((s) => ({ value: s, label: SIDE_LABELS[s] }))} value={side} onChange={onSide} />
       <span class="m-sub">タグ</span>
-      <div class="m-seg m-seg-4" role="group" aria-label="タグ">
-        {(['', ...TAG_ORDER] as const).map((t) => (
-          <button type="button" key={t || 'all'} aria-pressed={tag === t} onClick={() => onTag(t)}>
-            {t ? TAG_LABELS[t] : 'すべて'}
-          </button>
-        ))}
-      </div>
+      <Choice label="タグ" cols={4} options={(['', ...TAG_ORDER] as const).map((t) => ({ value: t, label: t ? TAG_LABELS[t] : 'すべて' }))} value={tag} onChange={onTag} />
     </div>
   );
 }
@@ -308,13 +291,7 @@ export function CrossTable({
   return (
     <section class="m-card m-pad12 m-gap8" aria-labelledby="m-an-cross">
       {head}
-      <div class="m-seg m-seg-4" role="group" aria-label="列">
-        {COLS.map((k) => (
-          <button type="button" key={k} aria-pressed={col === k} onClick={() => onCol(k)}>
-            {COL_LABELS[k]}
-          </button>
-        ))}
-      </div>
+      <Choice label="列" cols={4} options={COLS.map((k) => ({ value: k, label: COL_LABELS[k] }))} value={col} onChange={onCol} />
       {rows.length === 0 && <p class="m-sub13">{COL_LABELS[col]}の{SIDE_LABELS[side]}はありません。</p>}
       <ul class="m-an-list">
         {rows.map((r) => {
@@ -422,7 +399,7 @@ export function DrillPane({ title, children, onTxns }: { title: string | null; c
       ) : (
         <>
           {children}
-          <button type="button" class="m-btn" onClick={onTxns}>
+          <button type="button" class="btn" onClick={onTxns}>
             明細で開く
           </button>
         </>
@@ -503,7 +480,7 @@ export function AnalysisView(p: AnalysisProps) {
   const period = <PeriodSwitch span={p.span} label={p.label} canNext={p.canNext} onSpan={p.onSpan} onShift={p.onShift} />;
   const filters = <FilterControls side={p.side} tag={p.tag} onSide={p.onSide} onTag={p.onTag} />;
   const manage = (
-    <button type="button" class="m-pill m-an-manage" onClick={p.onCategories}>
+    <button type="button" class="btn m-an-manage" onClick={p.onCategories}>
       カテゴリの管理
     </button>
   );
@@ -532,7 +509,7 @@ export function AnalysisView(p: AnalysisProps) {
       <div class="m-an-band">
         {period}
         <div class="m-an-bandrow">
-          <button type="button" class="m-pill" aria-haspopup="dialog" onClick={() => p.onFilter(true)}>
+          <button type="button" class="btn" aria-haspopup="dialog" onClick={() => p.onFilter(true)}>
             <Icon name="filter" size={18} />
             {filterText(p.side, p.tag)}
           </button>
@@ -553,7 +530,7 @@ export function AnalysisView(p: AnalysisProps) {
           id="m-an-drill"
           title={p.pickTitle ?? '明細'}
           foot={
-            <button type="button" class="m-btn m-btn-primary m-an-full" onClick={p.onTxns}>
+            <button type="button" class="btn btn-primary m-an-full" onClick={p.onTxns}>
               明細で開く
             </button>
           }

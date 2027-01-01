@@ -62,5 +62,7 @@ describe('shareRedirect と manifest', () => {
     assert.equal(m.share_target.enctype, 'multipart/form-data');
     assert.equal(m.share_target.params.files[0].name, SHARE_FILES_FIELD);
     assert.equal(m.start_url, '/');
+    assert.equal(m.theme_color, '#F7F5F0');
+    assert.equal(m.background_color, '#F7F5F0');
   });
 });

@@ -72,10 +72,10 @@ export function CategoryForm({
         </p>
       )}
       <div class="m-grid2">
-        <button type="button" class="m-btn" disabled={busy} onClick={onCancel}>
+        <button type="button" class="btn" disabled={busy} onClick={onCancel}>
           やめる
         </button>
-        <button type="submit" class="m-btn m-btn-primary" disabled={busy}>
+        <button type="submit" class="btn btn-primary" disabled={busy}>
           {submitLabel}
         </button>
       </div>

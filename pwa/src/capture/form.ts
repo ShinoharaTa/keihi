@@ -52,12 +52,16 @@ export function validDate(d: string): boolean {
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
 }
 
-// 送信ボタンを押せるか。
-export function canSend(f: Fields, today: string): boolean {
-  if (f.kind === null) return false;
-  if (f.kind === 'scan' && (f.sizePreset === null || !SIZE_PRESETS.some((p) => p.value === f.sizePreset))) return false;
-  return validDate(f.receivedOn) && f.receivedOn <= today;
+// 送信までに足りない最初の項目と、主ボタンに出す案内。揃っていれば null。
+export type Missing = { field: 'kind' | 'size' | 'received-on'; text: string };
+export function missingField(f: Fields, today: string): Missing | null {
+  if (f.kind === null) return { field: 'kind', text: '種類を選んでください' };
+  if (f.kind === 'scan' && (f.sizePreset === null || !SIZE_PRESETS.some((p) => p.value === f.sizePreset))) return { field: 'size', text: '書類の大きさを選んでください' };
+  return validDate(f.receivedOn) && f.receivedOn <= today ? null : { field: 'received-on', text: '受領日を今日までの日付にしてください' };
 }
+
+// 送信ボタンを押せるか。
+export const canSend = (f: Fields, today: string): boolean => missingField(f, today) === null;
 
 // サーバーの reason を利用者向けの文に直す。知らないものはそのまま出す。
 const REASONS: Record<string, string> = {

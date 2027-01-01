@@ -9,11 +9,11 @@
 // ヘッダの「追加」で POST、行を押すと同じフォームで PATCH と停止（deactivate）/ 再開（activate）。停止の後は「元に戻す」。
 // 先頭に税・保険の見積もりのカード（GET /api/tax/profile・/api/tax/estimates。読めなければ出さない）。見積もりの行（origin = estimate）に「 · 見積」、
 // 手直しした行（pinned）に「 · 手直し」。手直しした行のフォームに「自動計算に戻す」（PATCH pinned: false）。
-// フォームを開いている間は onLock(true) で「戻る」を止める。周期の「3 か月ごと」は追加中の API（古いサーバーは invalid_recurrence で断る）。
+// フォームを開いたまま離れたら ui/stash.ts が預かり、戻ったら続きから直せる。周期の「3 か月ごと」は追加中の API（古いサーバーは invalid_recurrence で断る）。
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { getJson, patchJson, postJson } from '../api.ts';
 import { PeakStrip } from './Charts.tsx';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import { TaxCard } from './Tax.tsx';
 import {
   candidateName,
@@ -63,7 +63,9 @@ import {
   type TaxSummary,
   type Upcoming,
 } from './model.ts';
-import { ScreenHead } from './Money.tsx';
+import { Choice } from '../ui/Choice.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
+import { dropStash, takeStash, useStash } from '../ui/stash.ts';
 
 const PER: Record<string, string> = { monthly: '毎月', bimonthly: '2 か月ごと', quarterly: '3 か月ごと', yearly: '毎年', biennial: '2 年ごと' };
 
@@ -98,10 +100,10 @@ export function CandidateList({ items, accounts, today, busy, onAccept, onDismis
               {next ? ` · 次は ${dateShort(next, today)} ごろ` : ''}
             </p>
             <div class="m-grid2">
-              <button type="button" class="m-btn m-btn-accent" disabled={busy} onClick={() => onAccept(c)}>
+              <button type="button" class="btn btn-accent" disabled={busy} onClick={() => onAccept(c)}>
                 予定にする（{SCHEDULE_CATEGORY_LABELS[cat]}）
               </button>
-              <button type="button" class="m-btn" disabled={busy} onClick={() => onDismiss(c)}>
+              <button type="button" class="btn" disabled={busy} onClick={() => onDismiss(c)}>
                 しない
               </button>
             </div>
@@ -134,7 +136,7 @@ export function LargeList({
 }) {
   const shown = showAll ? items : items.slice(0, LARGE_SHOWN);
   const btn = (x: LargeExpense, r: 'monthly' | 'yearly' | 'biennial') => (
-    <button type="button" class={x.suggested === r ? 'm-btn m-btn-accent' : 'm-btn'} disabled={busy} onClick={() => onSchedule(x, r)}>
+    <button type="button" class={x.suggested === r ? 'btn btn-accent' : 'btn'} disabled={busy} onClick={() => onSchedule(x, r)}>
       {LARGE_PER[r]}
     </button>
   );
@@ -158,10 +160,10 @@ export function LargeList({
             {btn(x, 'monthly')}
             {btn(x, 'yearly')}
             {btn(x, 'biennial')}
-            <button type="button" class="m-btn" disabled={busy} onClick={() => onSchedule(x, 'once')}>
+            <button type="button" class="btn" disabled={busy} onClick={() => onSchedule(x, 'once')}>
               1 回だけ
             </button>
-            <button type="button" class="m-btn m-span2" disabled={busy} onClick={() => onDismiss(x)}>
+            <button type="button" class="btn m-span2" disabled={busy} onClick={() => onDismiss(x)}>
               しない
             </button>
           </div>
@@ -240,13 +242,7 @@ export function Ledger({
       <h2 id="m-ledger" class="m-h2 m-px4">
         台帳（次の期日順）
       </h2>
-      <div class="m-chips6" role="group" aria-label="分類で絞り込む">
-        {FILTERS.map((f) => (
-          <button type="button" key={f.id || 'all'} aria-pressed={filter === f.id} onClick={() => onFilter(f.id)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
+      <Choice label="分類で絞り込む" options={FILTERS.map((f) => ({ value: f.id, label: f.label }))} value={filter} onChange={onFilter} />
       {rows.length === 0 ? (
         <p class="m-sub13 m-px4">{filter !== '' ? 'この分類の予定はありません。' : inactive > 0 ? '有効な予定はありません。' : '予定はまだありません。右上の「追加」から登録できます。'}</p>
       ) : (
@@ -330,14 +326,22 @@ export function ItemForm({
       </h2>
       {editing?.origin === 'estimate' && <p class="m-sub13">金額や日付を直すと、再計算で上書きされなくなります。</p>}
       {!limited && (
-        <div class="m-seg m-seg-3" role="group" aria-label="収支">
-          <button type="button" aria-pressed={draft.direction === 'out'} onClick={() => onChange({ ...draft, direction: 'out', category: draft.category === 'income' ? 'other' : draft.category })}>
-            支出
-          </button>
-          <button type="button" aria-pressed={draft.direction === 'in'} onClick={() => onChange({ ...draft, direction: 'in' as Direction, category: draft.category === 'other' || draft.category === 'savings' ? 'income' : draft.category })}>
-            収入
-          </button>
-        </div>
+        <Choice<Direction>
+          label="収支"
+          cols={2}
+          options={[
+            { value: 'out', label: '支出' },
+            { value: 'in', label: '収入' },
+          ]}
+          value={draft.direction}
+          onChange={(d) =>
+            onChange(
+              d === 'out'
+                ? { ...draft, direction: d, category: draft.category === 'income' ? 'other' : draft.category }
+                : { ...draft, direction: d, category: draft.category === 'other' || draft.category === 'savings' ? 'income' : draft.category },
+            )
+          }
+        />
       )}
       <label class="m-field-wrap">
         <span class="m-label">名称</span>
@@ -390,20 +394,20 @@ export function ItemForm({
       )}
       {err && draft.name !== '' && <p class="m-msg">{err}</p>}
       <div class="m-grid2">
-        <button type="button" class="m-btn m-btn-primary" disabled={busy || err !== null} onClick={onSave}>
+        <button type="button" class="btn btn-primary" disabled={busy || err !== null} onClick={onSave}>
           保存
         </button>
-        <button type="button" class="m-btn" onClick={onClose}>
+        <button type="button" class="btn" onClick={onClose}>
           閉じる
         </button>
       </div>
       {editing && (
-        <button type="button" class={editing.active ? 'm-btn m-btn-warn' : 'm-btn'} disabled={busy} onClick={onToggle}>
+        <button type="button" class={editing.active ? 'btn btn-warn' : 'btn'} disabled={busy} onClick={onToggle}>
           {editing.active ? '停止する' : '再開する'}
         </button>
       )}
       {editing?.origin === 'estimate' && editing.pinned === 1 && (
-        <button type="button" class="m-btn" disabled={busy} onClick={onUnpin}>
+        <button type="button" class="btn" disabled={busy} onClick={onUnpin}>
           自動計算に戻す
         </button>
       )}
@@ -411,12 +415,16 @@ export function ItemForm({
   );
 }
 
+const STASH = 'schedule';
+// large は「1 回だけ」で開いたときの大きな出費（保存は POST /api/large_expenses/:id/schedule）。
+type FormState = { draft: ItemDraft; editing: ScheduledItem | null; large?: LargeExpense };
+
 export function Schedule({
   today,
   accounts,
   addDirection,
-  locked,
-  onLock,
+  onOpened,
+  onReturn,
   onBack,
   onTax,
   onTaxSim,
@@ -425,8 +433,10 @@ export function Schedule({
   accounts: Account[];
   // 開いたときに追加フォームを出す（ホーム・見通しから「収入を予定に追加」）。
   addDirection?: Direction;
-  locked: boolean;
-  onLock: (locked: boolean) => void;
+  // 追加フォームを開いた後に呼ぶ（戻ったとき・再読み込みで空のフォームを開き直さない）
+  onOpened?: () => void;
+  // 離れた後の「編集に戻る」
+  onReturn: () => void;
   onBack: () => void;
   // 税・保険の見積もりの設定画面へ。
   onTax: () => void;
@@ -441,18 +451,22 @@ export function Schedule({
   const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
   const [filter, setFilter] = useState<LedgerFilter>('');
   const [showInactive, setShowInactive] = useState(false);
-  // large は「1 回だけ」で開いたときの大きな出費（保存は POST /api/large_expenses/:id/schedule）。
-  const [form, setForm] = useState<{ draft: ItemDraft; editing: ScheduledItem | null; large?: LargeExpense } | null>(() =>
-    addDirection ? { draft: emptyDraft(today, addDirection), editing: null } : null,
-  );
+  const [kept] = useState(() => takeStash<FormState>(STASH));
+  const [form, setForm] = useState<FormState | null>(() => kept ?? (addDirection ? { draft: emptyDraft(today, addDirection), editing: null } : null));
   const [undo, setUndo] = useState<ScheduledItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
-    onLock(form !== null);
-    return () => onLock(false);
-  }, [form !== null]);
+    if (addDirection) onOpened?.();
+  }, []);
+  // 開いただけで何も変えていなければ預からない。
+  const [opened, setOpened] = useState(kept ? null : form);
+  useStash(STASH, form && form !== opened ? form : null, onReturn);
+  const openForm = (f: FormState) => {
+    setOpened(f);
+    setForm(f);
+  };
 
   // 読み直す。失敗したときだけ msg を書く（書き込みの結果の文を消さない）。
   const load = useCallback(async () => {
@@ -489,6 +503,10 @@ export function Schedule({
     return good;
   };
 
+  const done = () => {
+    dropStash(STASH);
+    setForm(null);
+  };
   const save = async () => {
     if (!form) return;
     const body = draftBody(form.draft);
@@ -497,26 +515,26 @@ export function Schedule({
     if (x) {
       const { recurrence, category, name, amount, anchor_date } = body;
       const p = postJson(`/api/large_expenses/${encodeURIComponent(x.bank_txn_id)}/schedule`, { recurrence, category, name, amount, anchor_date });
-      if (await run(p, () => `「${name as string}」を${LARGE_PER[recurrence as LargeRecurrence] ?? ''}の予定にしました。`)) setForm(null);
+      if (await run(p, () => `「${name as string}」を${LARGE_PER[recurrence as LargeRecurrence] ?? ''}の予定にしました。`)) done();
       return;
     }
     const p = form.editing ? patchJson(`/api/scheduled_items/${encodeURIComponent(form.editing.id)}`, body) : postJson('/api/scheduled_items', body);
-    if (await run(p, () => '保存しました。')) setForm(null);
+    if (await run(p, () => '保存しました。')) done();
   };
 
   const setActive = async (it: ScheduledItem, active: boolean) => {
     const action = active ? 'activate' : 'deactivate';
     const ok = await run(postJson(`/api/scheduled_items/${encodeURIComponent(it.id)}/${action}`, {}), () => (active ? '再開しました。' : `「${it.name}」を停止しました。`));
-    if (ok) setForm(null);
+    if (ok) done();
     if (ok && !active) setUndo(it);
   };
 
   const nextDue = nextDueMap(upcoming);
   return (
     <>
-      <ScreenHead title="予定" locked={locked} onBack={onBack}>
+      <ScreenHead title="予定" onBack={onBack}>
         {!form && (
-          <button type="button" class="m-btn m-btn-primary m-btn-round" onClick={() => setForm({ draft: emptyDraft(today), editing: null })}>
+          <button type="button" class="btn btn-primary" onClick={() => openForm({ draft: emptyDraft(today), editing: null })}>
             <Icon name="plus" size={18} />
             追加
           </button>
@@ -527,7 +545,7 @@ export function Schedule({
           <div class="m-msg m-row" role="status">
             <span>{msg}</span>
             {undo && (
-              <button type="button" class="m-btn" disabled={busy} onClick={() => void setActive(undo, true)}>
+              <button type="button" class="btn" disabled={busy} onClick={() => void setActive(undo, true)}>
                 元に戻す
               </button>
             )}
@@ -544,7 +562,7 @@ export function Schedule({
             onUnpin={() => {
               const it = form.editing;
               if (!it) return;
-              void run(patchJson(`/api/scheduled_items/${encodeURIComponent(it.id)}`, { pinned: false }), () => `「${it.name}」を自動計算に戻しました（次の再計算で計算値になります）。`).then((ok) => ok && setForm(null));
+              void run(patchJson(`/api/scheduled_items/${encodeURIComponent(it.id)}`, { pinned: false }), () => `「${it.name}」を自動計算に戻しました（次の再計算で計算値になります）。`).then((ok) => ok && done());
             }}
             onClose={() => setForm(null)}
             recurrences={form.large ? LARGE_FORM_RECURRENCES : undefined}
@@ -600,7 +618,7 @@ export function Schedule({
                 onSchedule={(x, recurrence) => {
                   const category = guessCategory(x.description_norm);
                   if (recurrence === 'once') {
-                    setForm({ draft: { ...emptyDraft(today), name: candidateName(x), amount: String(x.amount), category, recurrence: 'once', anchor_date: '' }, editing: null, large: x });
+                    openForm({ draft: { ...emptyDraft(today), name: candidateName(x), amount: String(x.amount), category, recurrence: 'once', anchor_date: '' }, editing: null, large: x });
                     return;
                   }
                   void run(postJson(`/api/large_expenses/${encodeURIComponent(x.bank_txn_id)}/schedule`, { recurrence, category, name: candidateName(x) }), () => `「${candidateName(x)}」を${LARGE_PER[recurrence]}の予定にしました。`);
@@ -618,7 +636,7 @@ export function Schedule({
                 showInactive={showInactive}
                 onFilter={setFilter}
                 onShowInactive={setShowInactive}
-                onOpen={(it) => setForm({ draft: draftOf(it), editing: it })}
+                onOpen={(it) => openForm({ draft: draftOf(it), editing: it })}
               />
             )}
           </>

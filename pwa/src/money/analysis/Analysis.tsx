@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../api.ts';
 import { failText, type Categories, type MonthlySummary, type Tag, type TxnPage } from '../model.ts';
-import { ScreenHead, type Go } from '../Money.tsx';
+import { ScreenHead } from '../../ui/Head.tsx';
+import type { Go } from '../../nav/route.ts';
 import { useWide } from '../useWide.ts';
 import {
   crossTable,
@@ -37,7 +38,7 @@ export function Analysis({
   today,
   cats,
   initialMonth,
-  backLabel,
+  onMonth,
   onBack,
   onCategories,
   go,
@@ -45,7 +46,7 @@ export function Analysis({
   today: string;
   cats: Categories | null;
   initialMonth?: string;
-  backLabel?: string;
+  onMonth?: (month: string) => void;
   onBack: () => void;
   onCategories: () => void;
   go: Go;
@@ -120,7 +121,7 @@ export function Analysis({
 
   return (
     <div class={wide ? 'm-an m-wide' : 'm-an'}>
-      <ScreenHead title="分析" backLabel={backLabel} onBack={onBack} />
+      <ScreenHead title="分析" onBack={onBack} />
       <AnalysisView
         wide={wide}
         today={today}
@@ -147,6 +148,7 @@ export function Analysis({
           const next = shiftPeriod(span, start, n);
           if (next > cur) return;
           setAnchor(next);
+          onMonth?.(next);
           reset();
         }}
         onSide={(s) => {

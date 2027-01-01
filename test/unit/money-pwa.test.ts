@@ -1317,10 +1317,9 @@ describe('SSR スナップショット', () => {
   });
 
   test('画面の上の帯（戻る・題・右端）', async (t) => {
-    const m = await load('/src/money/Money.tsx');
-    const out = [html(m.ScreenHead!, { title: '見通し', sub: '36 か月 · 2026-11〜2029-10', onBack: noop }), html(m.ScreenHead!, { title: '予定', locked: true, flat: true, onBack: noop })].join('\n');
-    assert.match(out, /aria-label="お金に戻る" disabled/);
-    assert.match(html(m.ScreenHead!, { title: '税・保険の見積もり', backLabel: '予定に戻る', onBack: noop }), /aria-label="予定に戻る"/);
+    const m = await load('/src/ui/Head.tsx');
+    const out = [html(m.HeadBar!, { title: '見通し', sub: '36 か月 · 2026-11〜2029-10', onBack: noop }), html(m.HeadBar!, { title: '明細', flat: true })].join('\n');
+    assert.equal((out.match(/aria-label="戻る"/g) ?? []).length, 1, 'タブの最初の画面には「戻る」を出さない');
     t.assert.snapshot(lines(out));
   });
 
@@ -1527,12 +1526,12 @@ describe('SSR スナップショット', () => {
     assert.match(set, /設定を開く[\s\S]*再計算/);
     const draft = taxProfileDraft(taxData.profile);
     const form = html(m.TaxForm!, { data: taxData, draft, years: taxYearDrafts(taxYears, TODAY), accounts: [account(), { ...wallet, active: false }], busy: false, error: null, dirty: false, onDraft: noop, onYears: noop, onSave: noop, onReset: noop });
-    assert.match(form, /aria-pressed="true">65 万/);
+    assert.match(form, /aria-checked="true" tabIndex="0">65 万/);
     assert.match(form, /<legend>消費税の方式（年ごとの指定が無い年）<\/legend>[\s\S]*>免税<\/button>[\s\S]*>2 割・3 割特例<\/button>[\s\S]*>簡易課税<\/button>[\s\S]*>本則<\/button>[\s\S]*<span class="m-sub">未設定<\/span>[\s\S]*2 割特例は 2026 年分まで、2027・2028 年分は 3 割特例です。2029 年分からは簡易課税か本則を選んでください。/);
-    assert.doesNotMatch(form.split('<legend>消費税の方式（年ごとの指定が無い年）</legend>')[1]!.split('</fieldset>')[0]!, /aria-pressed="true"/, '未設定ならどれも選ばない');
+    assert.doesNotMatch(form.split('<legend>消費税の方式（年ごとの指定が無い年）</legend>')[1]!.split('</fieldset>')[0]!, /aria-checked="true"/, '未設定ならどれも選ばない');
     assert.doesNotMatch(form, /事業区分|売上の入力は税込/, '未設定なら事業区分もトグルも出さない');
     const simp = html(m.TaxForm!, { data: taxData, draft: { ...draft, consumption_mode: 'simplified', simplified_class: '' }, years: taxYearDrafts(taxYears, TODAY), accounts: [], busy: false, error: null, dirty: true, onDraft: noop, onYears: noop, onSave: noop, onReset: noop });
-    assert.match(simp, /aria-pressed="true">簡易課税/);
+    assert.match(simp, /aria-checked="true" tabIndex="0">簡易課税/);
     assert.doesNotMatch(simp, /<span class="m-sub">未設定<\/span>/);
     assert.doesNotMatch(simp, /2 割特例は 2026 年分まで/, '簡易課税なら 2 割特例の注記は出さない');
     assert.match(simp, /事業区分[\s\S]*<option value="">選んでください<\/option>[\s\S]*第 1 種 卸売 90%[\s\S]*第 6 種 不動産 40%[\s\S]*売上の入力は税込/);
@@ -1543,7 +1542,7 @@ describe('SSR スナップショット', () => {
     const ex = html(m.TaxForm!, { data: taxData, draft: { ...draft, consumption_mode: 'exempt' }, years: taxYearDrafts(taxYears, TODAY), accounts: [], busy: false, error: null, dirty: true, onDraft: noop, onYears: noop, onSave: noop, onReset: noop });
     assert.doesNotMatch(ex, /売上の入力は税込|事業区分|2 割特例は 2026 年分まで/, '免税ならトグルも注記も出さない');
     assert.match(form, /<option value="saitama-city-2026">さいたま市 令和 8 年度<\/option>/);
-    assert.match(form, /aria-pressed="true">月払い/);
+    assert.match(form, /aria-checked="true" tabIndex="0">月払い/);
     assert.match(form, /<option value="A1">三井住友 普通<\/option>/);
     assert.doesNotMatch(form, /value="W1"/, '無効な口座は選べない');
     assert.match(form, /2025 年（確定）[\s\S]*所得税の申告納税額[\s\S]*value="180000"[\s\S]*2026 年（見込み）[\s\S]*2027 年（見込み）[\s\S]*2028 年（見込み）/);
@@ -1664,7 +1663,7 @@ describe('SSR スナップショット', () => {
     const ledger = html(m.Ledger!, { items: [v, sav], nextDue: {}, today: TODAY, filter: '', showInactive: false, onFilter: noop, onShowInactive: noop, onOpen: noop });
     assert.match(ledger, /毎月 · 明細から · 概算<\/span>/);
     assert.match(ledger, /<span class="m-badge b-savings">積立<\/span>/);
-    assert.match(ledger, /aria-pressed="false">積立<\/button>/);
+    assert.match(ledger, /aria-checked="false" tabIndex="-1">積立<\/button>/);
     const c = await load('/src/money/Cashflow.tsx');
     const ins = scheduled({ id: 'S2', category: 'insurance', recurrence: 'bimonthly' });
     const ms = months36((i) => (i === 1 ? { items: [{ id: 'S2', name: 'テスト保険', amount: 9000, direction: 'out' as const, due: '2026-12-20', origin: 'detected', amount_kind: 'variable' as const }] } : {}));
@@ -1698,13 +1697,13 @@ describe('SSR スナップショット', () => {
     assert.match(out, /テスト銀行 · 8\/10 · 同じ摘要 2 回 · 合計 115,000<\/p>/);
     assert.match(out, /テスト銀行 · 2025-07-10<\/p>/);
     const card2 = out.split('テスト大口2（原文）')[1]!.split('</article>')[0]!;
-    assert.match(card2, /class="m-btn">毎年<\/button>/);
-    assert.match(card2, /class="m-btn m-btn-accent">2 年ごと<\/button>/);
-    assert.match(card2, /class="m-btn">毎月<\/button>/);
-    assert.match(card2, />1 回だけ<\/button>[\s\S]*class="m-btn m-span2">しない<\/button>/);
+    assert.match(card2, /class="btn">毎年<\/button>/);
+    assert.match(card2, /class="btn btn-accent">2 年ごと<\/button>/);
+    assert.match(card2, /class="btn">毎月<\/button>/);
+    assert.match(card2, />1 回だけ<\/button>[\s\S]*class="btn m-span2">しない<\/button>/);
     const card4 = html(m.LargeList!, { ...props, items: [big(4, { suggested: 'monthly', same_desc_count: 6 })], showAll: false });
-    assert.match(card4, /class="m-btn m-btn-accent">毎月<\/button>/);
-    assert.equal((card4.match(/m-btn-accent/g) ?? []).length, 1);
+    assert.match(card4, /class="btn btn-accent">毎月<\/button>/);
+    assert.equal((card4.match(/btn-accent/g) ?? []).length, 1);
     const all = html(m.LargeList!, { ...props, showAll: true });
     assert.equal((all.match(/<article /g) ?? []).length, 4);
     assert.doesNotMatch(all, /もっと見る/);
@@ -1895,6 +1894,6 @@ describe('SSR スナップショット（メール）', () => {
     const none = html(m.MailView!, { page: { items: [], next_cursor: null }, today: TODAY, busy: false, onSync: noop });
     t.assert.snapshot(lines([out, more, none].join('\n')));
     assert.match(none, /要対応のメールはありません。/);
-    assert.match(more, /<button type="button" class="m-btn" disabled>今すぐ取り込む/);
+    assert.match(more, /<button type="button" class="btn" disabled>今すぐ取り込む/);
   });
 });

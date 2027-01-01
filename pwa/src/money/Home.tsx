@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getJson, postJson } from '../api.ts';
 import { BalanceTrend, StackBar } from './Charts.tsx';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
+import { Notices } from '../ui/Notices.tsx';
 import {
   addMonth,
   balanceSeries,
@@ -45,7 +46,7 @@ import {
   pageCount,
   retryText,
 } from './model.ts';
-import type { Go } from './Money.tsx';
+import type { Go } from '../nav/route.ts';
 
 export type HomeData = {
   o: Overview | null;
@@ -66,7 +67,7 @@ function LoadError({ text, reason, onReload }: { text: string; reason?: string; 
     <div class="m-msg m-loaderr" role="alert">
       <b>{text}</b>
       {reason && <span>{reason}</span>}
-      <button type="button" class="m-btn" onClick={onReload}>
+      <button type="button" class="btn" onClick={onReload}>
         再読み込み
       </button>
     </div>
@@ -87,7 +88,7 @@ function NoticeItem({ n, go }: { n: Notice; go: Go }) {
             <br />
             <span class="m-sub13">カードの利用と銀行の引落が両方とも支出に入り、二重に数えています。</span>
           </p>
-          <button type="button" class="m-btn m-btn-warn m-btn-start" onClick={() => go('accounts', { account: n.accountId })}>
+          <button type="button" class="btn btn-warn btn-start" onClick={() => go('accounts', { account: n.accountId })}>
             引落元を設定
           </button>
         </div>
@@ -383,8 +384,8 @@ export function Home({ today, accounts, accountsState, cats, go }: { today: stri
   const syncErr = syncErrorCount(d?.o?.sync.errors);
   return (
     <>
-      <header class="m-head m-head-home">
-        <h1>お金</h1>
+      <header class="m-head m-head-root">
+        <h1>ホーム</h1>
         <span class={syncErr > 0 ? 'm-sub m-warn-text' : 'm-sub'}>
           同期 {shortTime(lastOk, today)}
           {syncErr > 0 ? `・エラー ${syncErr}` : ''}
@@ -393,6 +394,7 @@ export function Home({ today, accounts, accountsState, cats, go }: { today: stri
           <Icon name="sync" size={22} />
         </button>
       </header>
+      <Notices />
       <div class="m-main">
         {msg && (
           <p class="m-msg" role="status">

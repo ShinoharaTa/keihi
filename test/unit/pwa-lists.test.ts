@@ -86,8 +86,8 @@ describe('描画', () => {
     const out = await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft });
     assert.match(out, /領収書\.pdf・1KB/);
     assert.match(out, /クリア/);
-    assert.match(out, /class="seg-on" aria-pressed="true">紙/);
-    assert.match(out, /class="seg-on" aria-pressed="true">A4/);
+    assert.match(out, /aria-checked="true" tabIndex="0">紙/);
+    assert.match(out, /aria-checked="true" tabIndex="0">A4/);
     assert.equal((out.match(/type="checkbox" checked/g) ?? []).length, 2);
     assert.match(out, /class="btn btn-primary">送信/);
     const saving = await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft: { ...draft, saving: true } });
@@ -103,8 +103,8 @@ describe('描画', () => {
     // 23:59 に描いた画面のボタンを 00:01 に押す
     let d: Draft = emptyDraft('2026-12-12');
     const NEXT = '2026-12-13';
-    const tree = m.FieldsEditor({ fields: d.fields, today: '2026-12-12', onChange: (patch: object) => (d = applyChange(d, (x) => withFields(x, patch), NEXT)) });
-    const find = (v: any): any => (Array.isArray(v) ? v.map(find).find(Boolean) : v?.type === 'button' && String(v.props.children).startsWith('電子') ? v : v?.props ? find(v.props.children) : undefined);
+    const tree = m.FieldsEditor({ idp: 'x', fields: d.fields, today: '2026-12-12', onChange: (patch: object) => (d = applyChange(d, (x) => withFields(x, patch), NEXT)) });
+    const find = (v: any): any => (Array.isArray(v) ? v.map(find).find(Boolean) : v?.type === 'button' && String(v.props.children).startsWith('電子') ? v : typeof v?.type === 'function' ? find(v.type(v.props)) : v?.props ? find(v.props.children) : undefined);
     find(tree).props.onClick();
     assert.deepEqual([d.fields.kind, d.fields.receivedOn], ['e_transaction', NEXT]);
     d = applyChange(d, (x) => withFile(x, pdf), NEXT);
@@ -114,16 +114,16 @@ describe('描画', () => {
   test('送信済み: 取引先・金額・日付・日本語の状態・最新 50 件。無い値は「未入力」', async () => {
     const doc = { id: 'A', received_on: '2026-10-15', kind: 'scan', status: 'needs_review', deadline_on: '2026-10-26', paper_required: false, created_at: '', vendor: 'サンプル商店', amount: 12300, txn_date: '2026-10-14' };
     const out = await render('/src/list/SentList.tsx', 'SentDocs', { docs: [doc, { ...doc, id: 'B', status: 'received', vendor: null, amount: null, txn_date: null }] });
-    assert.match(out, /最新 50 件/);
+    assert.match(out, /最新50件/);
     assert.match(out, /サンプル商店<\/span><span class="doc-amount">¥12,300<\/span>/);
-    assert.match(out, /取引日 2026-10-14<\/span><span class="badge">確認待ち/);
+    assert.match(out, /取引日 2026-10-14<\/span><span class="sub nowrap">要確認/);
     assert.match(out, /取引先は未入力[\s\S]*金額は未入力[\s\S]*受領日 2026-10-15/);
     assert.doesNotMatch(out, />(needs_review|received)</);
     assert.match(await render('/src/list/SentList.tsx', 'SentDocs', { docs: [] }), /まだありません。「撮影」タブから取り込んでください。/);
   });
 
   test('確認待ち・要対応: 読み終えるまでと失敗では「ありません」と言わない', async () => {
-    for (const [name, none] of [['AttentionRows', '要対応はありません。'], ['ReviewRows', '確認待ちはありません。']] as const) {
+    for (const [name, none] of [['AttentionRows', '要対応はありません。'], ['ReviewRows', '要確認の領収書はありません。']] as const) {
       const rows = (list: unknown) => render('/src/review/ReviewList.tsx', name, { list, busy: false, onResolve: noop, onOpen: noop });
       assert.equal(await rows('loading'), '<p class="empty">読み込み中…</p>');
       assert.equal(await rows('error'), '');
@@ -139,7 +139,7 @@ describe('描画', () => {
   test('科目・支払手段: 見出しと、選択中の aria-pressed', async () => {
     const out = await render('/src/review/ReviewCard.tsx', 'ChipGroup', { id: 'x', label: '科目', options: [{ key: '1', label: '会議費', on: true, onClick: noop }, { key: '2', label: '消耗品費', on: false, onClick: noop }] });
     assert.match(out, /<div class="label" id="x">科目<\/div><div class="chips" role="group" aria-labelledby="x">/);
-    assert.match(out, /class="chip seg-on" aria-pressed="true">会議費/);
+    assert.match(out, /class="chip" aria-pressed="true">会議費/);
     assert.match(out, /class="chip" aria-pressed="false">消耗品費/);
   });
 });
@@ -148,14 +148,41 @@ describe('style.css', () => {
   const css = readFileSync(path.resolve(import.meta.dirname, '../../pwa/src/style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(',').some((s) => s.trim() === sel)).map((m) => m[2]!).join('');
 
-  test('選択中は .seg button・.chip より詳細度の高いセレクタで、色のほかに枠と太字でも示す', () => {
-    for (const sel of ['.seg button.seg-on', '.chip.seg-on']) {
+  test('選択中は、色のほかに枠・太字・✓ でも示す（セグメント・区分の切替・チップで同じ）', () => {
+    for (const sel of [".seg > [aria-checked='true']", ".seg > [aria-current='page']", ".chip[aria-pressed='true']"]) {
       const body = rule(sel);
-      assert.match(body, /background: var\(--accent\)/, sel);
-      assert.match(body, /border: 2px/, sel);
+      assert.match(body, /background: var\(--green-t\)/, sel);
+      assert.match(body, /border-color: var\(--green\)/, sel);
       assert.match(body, /font-weight: 700/, sel);
+      assert.match(rule(`${sel}::before`), /content: '✓'/, sel);
     }
-    assert.equal(rule('.seg-on'), '', '単独の .seg-on は .seg button に負けるので使わない');
+  });
+  test('色は先頭の共通トークンだけで決める（旧トークンと直書きの色を残さない）', () => {
+    const tokens = css.slice(0, css.indexOf('* {'));
+    const rest = css.slice(css.indexOf('* {'));
+    assert.doesNotMatch(rest, /#[0-9a-f]{3,8}\b|rgba?\(/i);
+    const names = new Set([...tokens.matchAll(/(--[\w-]+):/g)].map((m) => m[1]!));
+    const used = new Set([...rest.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
+    used.delete('--n'); // .seg の列の数（その場で決める）
+    assert.deepEqual([...used].filter((n) => !names.has(n)), []);
+  });
+  test('docs/DESIGN.md のトークン表と同じ値（ライト・ダーク）', () => {
+    const doc = readFileSync(path.resolve(import.meta.dirname, '../../docs/DESIGN.md'), 'utf8');
+    const rows = [...doc.matchAll(/^\| `(--[\w-]+)` \| ([^|]+) \| ([^|]+) \|/gm)];
+    assert.ok(rows.length >= 38);
+    const dark = css.slice(css.indexOf('prefers-color-scheme: dark'));
+    const norm = (v: string) => v.toLowerCase().replace(/\s/g, '').replace(/(^|,)0?\./g, '$1.');
+    const get = (src: string, name: string) => norm(new RegExp(`${name}: ([^;]+);`).exec(src)?.[1] ?? '');
+    for (const [, name, light, darkValue] of rows) {
+      assert.equal(get(css, name!), norm(light!), name);
+      assert.equal(get(dark, name!), norm(darkValue!), `${name}（ダーク）`);
+    }
+  });
+  test('通知の操作は縦に折れない。無効の主ボタンは薄くせず、文言が読める', () => {
+    assert.match(rule('.notice-act'), /white-space: nowrap/);
+    assert.match(rule('.notice-act'), /flex-shrink: 0/);
+    assert.match(rule('.notice p'), /overflow-wrap: anywhere/);
+    assert.match(rule(".btn[aria-disabled='true']"), /color: var\(--ink2\)[\s\S]*opacity: 1/);
   });
   test('シートの中のスイッチの枠は縮まない（説明がはみ出さない）', () => {
     assert.match(rule('.m-switchrow-box'), /flex: none/);

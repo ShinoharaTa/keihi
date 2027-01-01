@@ -5,9 +5,10 @@
 // 「その他」（上位 50 の外。vendor_key = null）は相手で絞れないので押せない。月を速く切り替えたときは連番で古い応答を捨てる。
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../api.ts';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import { categoryLabel, expensesUrl, expensesYear, expenseVendors, failText, vendorFilter, waitingText, yen, type Categories, type Expenses as ExpensesData, type ExpenseVendor, type TxnFilter } from './model.ts';
-import { ScreenHead, type Go } from './Money.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
+import type { Go } from '../nav/route.ts';
 import { MonthBar } from './Monthly.tsx';
 
 function VendorRow({ v, cats, onOpen }: { v: ExpenseVendor; cats: Categories | null; onOpen: (() => void) | null }) {
@@ -50,7 +51,7 @@ export function YearBar({ from, to, onMonth }: { from: string; to: string; onMon
           {from}〜{to}
         </span>
       </div>
-      <button type="button" class="m-btn" onClick={onMonth}>
+      <button type="button" class="btn" onClick={onMonth}>
         今月だけにする
       </button>
     </div>
@@ -93,7 +94,7 @@ export function ExpensesView({
         </div>
       </section>
       <div class="m-pills">
-        <button type="button" class="m-pill m-pill-dashed" aria-pressed={waitingOnly} onClick={() => onWaiting(!waitingOnly)}>
+        <button type="button" class="chip" aria-pressed={waitingOnly} onClick={() => onWaiting(!waitingOnly)}>
           領収書待ちだけ（{t.waiting_count}）
         </button>
       </div>

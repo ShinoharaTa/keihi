@@ -1,13 +1,13 @@
 // 口座（モック Accounts。GET /api/accounts・GET /api/bank/status、src/web/routes/bank.ts）。上に最終同期と「今すぐ同期」（POST /api/bank/sync。created:false は 10 分以内に実行済み）。
 // 口座ごとのカード: 名前・種別・同期の時刻・過去分の取り込み・エラー・最新残高。押すと設定（既定タグ・見通しに含める・AI に見せる範囲・有効、カードなら引落元と摘要の文字）を開き、
 // PATCH /api/accounts/:id（変わった項目だけ）。引落元が未設定のカードは警告のカードにして、その場で引落元（銀行だけ）と摘要の文字を直せる。
-// focus の口座は開いたときに設定を開く（ホームの「引落元を設定」から）。設定を変えている間は onLock(true) で「戻る」を止める。
+// focus の口座は開いたときに設定を開く（ホームの「引落元を設定」から）。設定を変えたまま離れたら ui/stash.ts が預かり、戻ったら続きから直せる。
 // CSV だけの口座（source=csv）のカードには「CSV を取り込む」（POST /api/accounts/:id/import、multipart の file）。結果の件数と壊れた行をカードの中に出し、
 // 取り込んだら口座一覧を読み直す（ホームは戻ったときに読み直す）。409 は「取り込み済み」。
 // 一番下の「CSV だけの口座を追加」で名前と種別（PayPay / 銀行 / その他 = wallet）を入れて POST /api/accounts。
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { getJson, patchJson, postForm, postJson } from '../api.ts';
-import { Icon, type IconName } from './Icons.tsx';
+import { Icon, type IconName } from '../ui/Icons.tsx';
 import {
   ACCOUNT_KIND_LABELS,
   accountDraft,
@@ -43,7 +43,9 @@ import {
   type LoadState,
   type MonthlySummary,
 } from './model.ts';
-import { ScreenHead } from './Money.tsx';
+import { Choice } from '../ui/Choice.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
+import { dropStash, takeStash, useStash } from '../ui/stash.ts';
 
 type Row = Account & { status: BankStatus | null };
 const KIND_ICON: Record<string, IconName> = { bank: 'bank', card: 'card', wallet: 'wallet', paypay: 'wallet', cash: 'cash' };
@@ -122,19 +124,13 @@ export function CsvAccountForm({
       </label>
       <fieldset class="m-fs m-fs-sm">
         <legend>種別</legend>
-        <div class="m-seg m-seg-3">
-          {CSV_ACCOUNT_KINDS.map((k) => (
-            <button type="button" key={k.kind} aria-pressed={draft.kind === k.kind} onClick={() => onChange({ ...draft, kind: k.kind })}>
-              {k.label}
-            </button>
-          ))}
-        </div>
+        <Choice label="種別" cols={3} options={CSV_ACCOUNT_KINDS.map((k) => ({ value: k.kind, label: k.label }))} value={draft.kind} onChange={(kind) => onChange({ ...draft, kind })} />
       </fieldset>
       <div class="m-grid2">
-        <button type="button" class="m-btn m-btn-primary" disabled={busy || !draft.name.trim()} onClick={onSave}>
+        <button type="button" class="btn btn-primary" disabled={busy || !draft.name.trim()} onClick={onSave}>
           追加
         </button>
-        <button type="button" class="m-btn" onClick={onClose}>
+        <button type="button" class="btn" onClick={onClose}>
           やめる
         </button>
       </div>
@@ -276,7 +272,7 @@ export function AccountCard({
             <b class="m-warn-text">引落の設定が済んでいません。</b>引落元の口座と摘要の文字の両方が要ります。無いあいだは、カードの利用と銀行の引落が両方とも支出に入ります。
           </p>
           <SettlementFields draft={draft} accounts={accounts} idp={`${idp}-fix`} onChange={(d) => onDraft(d)} />
-          <button type="button" class="m-btn m-btn-primary m-btn-big" disabled={busy || !draft.card_settlement_account_id || !draft.card_settlement_pattern.trim()} onClick={onSave}>
+          <button type="button" class="btn btn-primary btn-big" disabled={busy || !draft.card_settlement_account_id || !draft.card_settlement_pattern.trim()} onClick={onSave}>
             保存して二重計上を直す
           </button>
         </div>
@@ -285,32 +281,20 @@ export function AccountCard({
         <div class="m-acct-body">
           <fieldset class="m-fs m-fs-sm">
             <legend>既定のタグ</legend>
-            <div class="m-seg m-seg-3 m-seg-tag">
-              {TAG_ORDER.map((t) => (
-                <button type="button" key={t} class={t} aria-pressed={draft.default_tag === t} onClick={() => onDraft({ ...draft, default_tag: t })}>
-                  {TAG_SEG_LABELS[t]}
-                </button>
-              ))}
-            </div>
+            <Choice label="既定のタグ" cols={3} options={TAG_ORDER.map((t) => ({ value: t, label: TAG_SEG_LABELS[t] }))} value={draft.default_tag} onChange={(t) => onDraft({ ...draft, default_tag: t })} />
           </fieldset>
           <Switch label="見通しに含める" sub="残高と予定にない支出の目安に入れる" checked={draft.include_in_cashflow} onChange={(v) => onDraft({ ...draft, include_in_cashflow: v })} />
           <fieldset class="m-fs m-fs-sm">
             <legend>AI に見せる範囲</legend>
-            <div class="m-seg m-seg-3">
-              {VISIBILITY_ORDER.map((v) => (
-                <button type="button" key={v} aria-pressed={draft.mcp_visibility === v} onClick={() => onDraft({ ...draft, mcp_visibility: v })}>
-                  {VISIBILITY_LABELS[v]}
-                </button>
-              ))}
-            </div>
+            <Choice label="AI に見せる範囲" cols={3} options={VISIBILITY_ORDER.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }))} value={draft.mcp_visibility} onChange={(v) => onDraft({ ...draft, mcp_visibility: v })} />
           </fieldset>
           <Switch label="有効" sub="切ると同期と集計から外れます" checked={draft.active} onChange={(v) => onDraft({ ...draft, active: v })} />
           {a.kind === 'card' && <SettlementFields draft={draft} accounts={accounts} idp={idp} onChange={onDraft} />}
           <div class="m-grid2">
-            <button type="button" class="m-btn m-btn-primary" disabled={busy || !dirty} onClick={onSave}>
+            <button type="button" class="btn btn-primary" disabled={busy || !dirty} onClick={onSave}>
               保存
             </button>
-            <button type="button" class="m-btn" onClick={() => onOpen(false)}>
+            <button type="button" class="btn" onClick={() => onOpen(false)}>
               閉じる
             </button>
           </div>
@@ -382,42 +366,41 @@ export function accountsText(s: LoadState): string {
   return '口座はまだありません。上の「今すぐ同期」か、下の「CSV だけの口座を追加」から取り込んでください。';
 }
 
+const STASH = 'accounts';
+
 export function Accounts({
   today,
   accounts,
   accountsState,
   focus,
-  locked,
   onChanged,
-  onLock,
+  onReturn,
   onBack,
 }: {
   today: string;
   accounts: Account[];
   accountsState: LoadState;
   focus?: string;
-  locked: boolean;
   onChanged: () => Promise<void>;
-  onLock: (locked: boolean) => void;
+  // 離れた後の「編集に戻る」
+  onReturn: () => void;
   onBack: () => void;
 }) {
   const [status, setStatus] = useState<BankStatus[]>([]);
-  const [edit, setEdit] = useState<Edit | null>(null);
+  const [kept] = useState(() => takeStash<{ edit: Edit | null; adding: NewCsvAccount | null }>(STASH));
+  const [edit, setEdit] = useState<Edit | null>(kept?.edit ?? null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [csv, setCsv] = useState<Record<string, CsvOutcome>>({});
-  const [adding, setAdding] = useState<NewCsvAccount | null>(null);
+  const [adding, setAdding] = useState<NewCsvAccount | null>(kept?.adding ?? null);
 
   const dirty = (() => {
     if (adding && adding.name.trim() !== '') return true;
     const a = edit ? accounts.find((x) => x.id === edit.id) : null;
     return a && edit ? Object.keys(accountPatch(a, edit.draft)).length > 0 : false;
   })();
-  useEffect(() => {
-    onLock(dirty);
-    return () => onLock(false);
-  }, [dirty]);
+  useStash(STASH, dirty ? { edit, adding } : null, onReturn);
 
   // focus の口座（ホームの「引落元を設定」）: 引落元が未設定のカードは警告のカードのまま、それ以外は設定を開く。
   useEffect(() => {
@@ -460,6 +443,7 @@ export function Accounts({
       setMsg(failText(r.status, r.body));
       return;
     }
+    dropStash(STASH);
     setMsg(`「${a.name}」を保存しました。`);
     setEdit(null);
     await Promise.all([onChanged(), loadStatus()]);
@@ -491,6 +475,7 @@ export function Accounts({
       setMsg(failText(r.status, r.body));
       return;
     }
+    dropStash(STASH);
     setMsg(`「${d.name.trim()}」を追加しました。`);
     setAdding(null);
     await Promise.all([onChanged(), loadStatus()]);
@@ -499,14 +484,14 @@ export function Accounts({
   const lastOk = status.map((s) => s.last_ok_at).filter((x): x is string => !!x).sort().pop() ?? null;
   return (
     <>
-      <ScreenHead title="口座" locked={locked} onBack={onBack} />
+      <ScreenHead title="口座" onBack={onBack} />
       <div class="m-main m-gap12">
         <section class="m-card m-sync" aria-label="同期">
           <div>
             <b>最終同期 {shortTime(lastOk, today)}</b>
             <span class="m-sub">毎朝自動で同期します（手動の同期は 10 分間隔）。</span>
           </div>
-          <button type="button" class="m-btn m-btn-accent m-btn-round" disabled={busy} onClick={() => void sync()}>
+          <button type="button" class="btn btn-accent" disabled={busy} onClick={() => void sync()}>
             <Icon name="sync" size={18} />
             今すぐ同期
           </button>

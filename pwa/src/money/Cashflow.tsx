@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getJson } from '../api.ts';
 import { ForecastChart } from './Charts.tsx';
-import { Icon } from './Icons.tsx';
+import { Icon } from '../ui/Icons.tsx';
 import {
   failText,
   flatIncome,
@@ -23,7 +23,8 @@ import {
   type ScheduledItem,
   type YearGroup,
 } from './model.ts';
-import { ScreenHead, type Go } from './Money.tsx';
+import { ScreenHead } from '../ui/Head.tsx';
+import type { Go } from '../nav/route.ts';
 
 export const CASHFLOW_MONTHS = 36;
 export const NO_INCOME_WARNING = '収入の予定がないため、残高は減る一方の見通しです。';
@@ -114,13 +115,13 @@ export function CashflowView({
           </div>
         </div>
         {v.cut && <p class="m-cut">{v.cut}</p>}
-        <div class="m-btnrow">
+        <div class="btnrow">
           {short && (
-            <button type="button" class="m-btn m-btn-warn" onClick={() => onJump(short)}>
+            <button type="button" class="btn btn-warn" onClick={() => onJump(short)}>
               {short} の行へ
             </button>
           )}
-          <button type="button" class="m-btn" onClick={onMonthly}>
+          <button type="button" class="btn" onClick={onMonthly}>
             支出の内訳を見る
           </button>
         </div>
@@ -129,7 +130,7 @@ export function CashflowView({
       {noIncome(cf) && (
         <div class="m-msg m-col">
           <span>{NO_INCOME_WARNING}</span>
-          <button type="button" class="m-btn m-btn-start" onClick={onAddIncome}>
+          <button type="button" class="btn btn-start" onClick={onAddIncome}>
             収入を予定に追加
           </button>
         </div>
@@ -159,9 +160,9 @@ export function CashflowView({
           </span>
         </div>
         <ForecastChart months={cf.months} marks={marks} shortfall={short} onPick={onJump} />
-        <div class="m-btnrow m-px4" role="group" aria-label="年ごとの行へ移る">
+        <div class="btnrow m-px4" role="group" aria-label="年ごとの行へ移る">
           {yearGroups(cf.months).map((g) => (
-            <button type="button" key={g.index} class={g.shortCount > 0 ? 'm-btn m-btn-warn' : 'm-btn'} onClick={() => onJump(g.from)}>
+            <button type="button" key={g.index} class={g.shortCount > 0 ? 'btn btn-warn' : 'btn'} onClick={() => onJump(g.from)}>
               {g.index + 1} 年目の行へ
             </button>
           ))}
