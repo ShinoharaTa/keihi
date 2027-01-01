@@ -142,7 +142,7 @@ export function MonthlyView({
             <span>{categoryLabel(cats, null)}</span>
             <span class="cta">{uncat && uncat.n > 0 ? `${countText(uncat)}件を分類する` : '分類する'}</span>
             <span class="v">{yen(none?.expense ?? 0)}</span>
-            <span class="d">―</span>
+            <span class="d">—</span>
           </button>
         )}
       </section>

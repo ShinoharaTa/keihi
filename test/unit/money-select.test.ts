@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { h } from 'preact';
 import type { ViteDevServer } from 'vite';
-import type { Categories, Txn, TxnPage } from '../../pwa/src/money/model.ts';
+import { emptyFilter, fitsFilter, type Categories, type Txn, type TxnFilter, type TxnPage } from '../../pwa/src/money/model.ts';
 import {
   allSelected,
   applyEffective,
@@ -14,6 +14,7 @@ import {
   bulkNotice,
   clearSel,
   collectFiltered,
+  dropSel,
   emptySelection,
   escAction,
   FILTERED_MAX_PAGES,
@@ -232,15 +233,24 @@ describe('選択の純関数（selection.ts）', () => {
     assert.deepEqual(bulkBody(['A'], { category: null }), { ids: ['A'], category: null });
     const rule = (id: string, action: 'created' | 'hit' | 'superseded') => ({ rule: { id }, action });
     const n = bulkNotice({ batch_id: 'B1', changed: 12, unchanged: 3, learned_rules: [rule('R1', 'created'), rule('R2', 'hit'), rule('R3', 'superseded')], effective: [] });
-    assert.deepEqual(n, { text: '12件を変えました（3件は変わらず）', undo: 'B1', rules: ['R1'], rulesText: 'ルールを1件作りました。' });
-    assert.equal(bulkNotice({ batch_id: 'B2', changed: 5, unchanged: 0, learned_rules: [], effective: [] }).text, '5件を変えました');
-    assert.deepEqual(bulkNotice({ batch_id: null, changed: 0, unchanged: 4, learned_rules: [], effective: [] }), { text: '変わった明細はありません（4件は変わらず）', undo: null, rules: [], rulesText: '' });
-    assert.equal(revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }).text, '10件を元に戻しました（2件は後から変更済みのため戻せません）');
+    assert.deepEqual(n, { text: '12件を変えました（3件は変わらず）。', undo: 'B1', rules: ['R1'], rulesText: 'ルールを1件作りました。' });
+    assert.equal(bulkNotice({ batch_id: 'B2', changed: 5, unchanged: 0, learned_rules: [], effective: [] }).text, '5件を変えました。');
+    assert.deepEqual(bulkNotice({ batch_id: null, changed: 0, unchanged: 4, learned_rules: [], effective: [] }), { text: '変わった明細はありません（4件は変わらず）。', undo: null, rules: [], rulesText: '' });
+    assert.equal(revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }).text, '10件を元に戻しました（2件は後から変更済みのため戻せません）。');
     const rv = revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 3, skipped: 0, learned_rule_ids: ['R1'] });
-    assert.deepEqual(rv, { text: '3件を元に戻しました', undo: null, rules: ['R1'], rulesText: 'この一括で作ったルール 1件は残っています' });
-    assert.equal(revertFailText(409, { error: 'nothing_to_revert' }), 'すべて後から変更済みのため戻せません');
-    assert.equal(revertFailText(409, { error: 'already_reverted' }), 'もう戻してあります');
+    assert.deepEqual(rv, { text: '3件を元に戻しました。', undo: null, rules: ['R1'], rulesText: 'この一括で作ったルール1件は残っています。' });
+    assert.equal(revertFailText(409, { error: 'nothing_to_revert' }), 'すべて後から変更済みのため戻せません。');
+    assert.equal(revertFailText(409, { error: 'already_reverted' }), 'もう戻してあります。');
     assert.equal(revertFailText(404, { error: 'not_found' }), null);
+  });
+
+  test('変更の後も絞り込みに合うか（未設定・未分類・領収書待ち）と、外れた行だけを選択から外す', () => {
+    const f = (over: Partial<TxnFilter>) => ({ ...emptyFilter(), ...over });
+    const t = { tag: 'business' as const, category: null, receipt: 'waiting' as const };
+    assert.deepEqual([{}, { tag: 'unset' as const }, { tag: 'business' as const }, { category: 'none' }, { category: 'food' }, { receipt: 'waiting' as const }, { receipt: 'matched' as const }].map((o) => fitsFilter(t, f(o))), [true, false, true, true, false, true, false]);
+    const s = { ids: new Set(['a', 'b', '読み込んでいない行']), anchor: 'a' };
+    assert.deepEqual(dropSel(s, new Set(['a'])), { ids: new Set(['b', '読み込んでいない行']), anchor: null });
+    assert.equal(dropSel(s, new Set(['z'])), s);
   });
 
   test('一括の effective で行を差し替える（事業でなくなったら receipt を外す）', () => {
@@ -377,7 +387,7 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     const band = (notice = n) => html(m.BulkNoticeBand!, { notice, busy: false, onUndo: noop, onDeleteRules: noop });
     const out = band();
     assert.match(out, /12件を変えました（3件は変わらず）/);
-    assert.match(out, /ルールを1件作りました/);
+    assert.match(out, /（3件は変わらず）。ルールを1件作りました。/);
     assert.deepEqual(buttonTexts(out), ['元に戻す', 'ルールを削除']);
     const rv = band(revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }));
     assert.deepEqual(buttonTexts(rv), [], '戻した後は「元に戻す」を出さない');

@@ -145,13 +145,13 @@ exports[`SSR スナップショット（選択モード・一括） > 操作の�
 
 exports[`SSR スナップショット（選択モード・一括） > 結果の帯: 「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・削除」。同じ文と同じボタン 1`] = `
 [
-  "<div class=\\"notice notice-toast\\" role=\\"status\\"><p>12件を変えました（3件は変わらず） ルールを1件作りました。</p>",
+  "<div class=\\"notice notice-toast\\" role=\\"status\\"><p>12件を変えました（3件は変わらず）。ルールを1件作りました。</p>",
   "<button type=\\"button\\" class=\\"notice-act\\">元に戻す</button>",
   "<button type=\\"button\\" class=\\"notice-act\\">ルールを削除</button>",
   "</div>",
-  "<div class=\\"notice notice-toast\\" role=\\"status\\"><p>10件を元に戻しました（2件は後から変更済みのため戻せません） </p>",
+  "<div class=\\"notice notice-toast\\" role=\\"status\\"><p>10件を元に戻しました（2件は後から変更済みのため戻せません）。</p>",
   "</div>",
-  "<div class=\\"notice notice-toast\\" role=\\"status\\"><p>変わった明細はありません（4件は変わらず） </p>",
+  "<div class=\\"notice notice-toast\\" role=\\"status\\"><p>変わった明細はありません（4件は変わらず）。</p>",
   "</div>"
 ]
 `;

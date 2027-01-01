@@ -97,6 +97,7 @@ import {
   runText,
   settlementChoices,
   shortTime,
+  syncErrorText,
   signedMan,
   spendBand,
   syncErrorCount,
@@ -1231,7 +1232,7 @@ describe('照合・経費の一覧の純関数', () => {
     assert.equal(out[0]!.receipt, null);
     assert.equal(applyTag([txn({ receipt: 'waiting' })], 'T1', { effective: { tag: 'business', category: null, source: 'override' } })[0]!.receipt, 'waiting');
     assert.equal(docLine(doc()), 'サンプル商店・11/3・1,234円');
-    assert.equal(docLine(doc({ vendor: null, txn_date: null, amount: null, status: 'needs_review' })), '相手名なし・確認前');
+    assert.equal(docLine(doc({ vendor: null, txn_date: null, amount: null, status: 'needs_review' })), '取引先なし・確認前');
     assert.equal(linkedText([]), '');
     assert.equal(linkedText(['amount_mismatch', 'date_out_of_window']), '紐付けました（金額が明細と違います・日付が離れています）。');
   });
@@ -1535,7 +1536,9 @@ describe('SSR スナップショット', () => {
     ].join('\n');
     assert.ok(out.indexOf('PayPay カード') < out.indexOf('三井住友 普通'), '引落元が未設定のカードを先に');
     assert.match(out, /引落の設定が済んでいません。[\s\S]*disabled>保存して二重計上を直す/, '摘要の文字が空のあいだは押せない');
-    assert.match(out, /同期エラー: freee_http_503/);
+    assert.match(out, /同期できませんでした。時間をおいて再度同期してください。（/);
+    assert.doesNotMatch(out, /freee_http_503/, '内部の値は出さない');
+    assert.match(syncErrorText('skipped 2 rows'), /^一部の明細を取り込めませんでした。/);
     assert.match(out, /過去分 2024-11まで済み/);
     assert.match(out, /CSV・最後の取り込み 10\/31/);
     assert.doesNotMatch(out, /準備中/);

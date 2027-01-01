@@ -581,6 +581,96 @@ describe('遅れた応答と保存していない入力', () => {
         window.matchMedia = old;
       }
     });
+    // 一覧の取得（件数の取得は limit=100）に rows を返す
+    const answer = async (rows: object[], next: string | null = null) => {
+      const isList = (w: { url: string }) => LIST(w.url) && !w.url.includes('limit=100');
+      await until(() => net.waiting.some(isList), '一覧の通信');
+      for (const w of net.waiting.filter(isList)) {
+        net.waiting.splice(net.waiting.indexOf(w), 1);
+        w.resolve(new Response(JSON.stringify({ items: rows, next_cursor: next })));
+      }
+      await settle();
+    };
+    const rows = () => root.all('li').flatMap((x) => x.text.match(/摘要\d/)?.[0] ?? []);
+    const checkAll = async () => {
+      for (const c of root.all('span').filter((x) => x.getAttribute('class') === 'check').slice(-2)) await fire(c, 'click');
+      assert.match(root.text, /2件選択中/);
+    };
+    for (const filter of ['', '&filter=unset'])
+      test(`保存の前に始まった一覧の取得が後から届いても、保存した内容のまま（${filter || '絞り込みなし'}）`, async () => {
+        await wideScreen(async () => {
+          await start(`#/txns?period=all${filter}`);
+          await serveList();
+          await open('1');
+          await fill();
+          await click('保存して次の未設定へ');
+          const { intent } = router.current();
+          await go('more');
+          await go('txns', intent, '1');
+          net.reply('/tag', saved);
+          await settle();
+          await answer([txn('1'), txn('2')]);
+          assert.equal(router.current().id, '1');
+          assert.deepEqual([checked('事業'), checked('食費')], ['true', 'true']);
+          assert.equal(button('事業か私用を選んでください'), undefined);
+          assert.deepEqual(rows(), filter ? ['摘要2'] : ['摘要1', '摘要2']);
+        });
+      });
+    test('保存の結果を遅れて届いた一覧に重ねても、別の明細の下書きは残る', async () => {
+      await start('#/txns?period=all');
+      await serveList();
+      await open('2');
+      await fill();
+      router.back();
+      await settle();
+      await open('1');
+      await fill();
+      await click('保存して次の未設定へ');
+      await go('more');
+      await go('txns', { filter: { period: 'all' } }, '2');
+      net.reply('/tag', saved);
+      await settle();
+      await answer([txn('1'), txn('2')]);
+      assert.deepEqual([router.current().id, checked('事業'), checked('食費')], ['2', 'true', 'true']);
+      assert.ok(stash.peekStash('txn:2'));
+    });
+    test('PC: 未設定の絞り込み中は、保存した行が一覧と選択から外れ、最後の 1 件で編集欄が閉じる', async () => {
+      await wideScreen(async () => {
+        await start('#/txns?period=all&filter=unset');
+        await serveList();
+        await checkAll();
+        await open('1');
+        await fill();
+        await click('保存して次の未設定へ');
+        net.reply('/tag', saved);
+        await until(() => router.current().id === '2', '次の明細');
+        await settle();
+        assert.deepEqual(rows(), ['摘要2']);
+        assert.match(root.text, /1件選択中/);
+        await fill();
+        await click('保存する');
+        net.reply('/tag', saved);
+        await until(() => router.current().id === undefined, '編集欄が閉じる');
+        await settle();
+        assert.deepEqual(rows(), []);
+        assert.match(root.text, /条件に合う明細はありません/);
+        assert.doesNotMatch(root.text, /件選択中/);
+      });
+    });
+    test('PC: 未設定の絞り込み中の一括でも、外れた行が残らず、続きがあれば読み込む', async () => {
+      await wideScreen(async () => {
+        await start('#/txns?period=all&filter=unset');
+        await serveList('next');
+        await checkAll();
+        await open('1');
+        await fire(root.all('button').find((b) => b.text === '私用' && b.getAttribute('class') === 'btn'), 'click');
+        net.reply('bulk_tag', { batch_id: 'B', changed: 2, unchanged: 0, learned_rules: [], effective: ['1', '2'].map((id) => ({ id, tag: 'private', category: null, tag_source: 'override' })) });
+        await until(() => net.waiting.some((w) => w.url.includes('cursor=')), '続きの通信');
+        await answer([txn('3')]);
+        assert.deepEqual([rows(), router.current().id], [['摘要3'], undefined]);
+        assert.doesNotMatch(root.text, /件選択中/);
+      });
+    });
     test('直リンクの明細を探している間に離れたら、引き戻さない', async () => {
       await start('#/txns/99?period=all');
       await serveList('next');

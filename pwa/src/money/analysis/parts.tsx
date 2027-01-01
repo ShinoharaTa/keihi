@@ -234,7 +234,7 @@ export function CrossTable({
     );
   }
   const cellBtn = (c: CrossCell, category: string | null | undefined, k: Col, label: string) => {
-    if (c.amount <= 0) return <span class="an-zero">―</span>;
+    if (c.amount <= 0) return <span class="an-zero">—</span>;
     const p = colPick(start, category, k);
     return (
       <button type="button" class="an-cell" aria-pressed={samePick(selected, p)} aria-label={`${label} ${COL_LABELS[k]} ${yen(c.amount)}円 ${count(c.count)}。明細を見る`} onClick={() => onPick(p)}>

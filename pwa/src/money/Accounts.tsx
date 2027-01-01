@@ -27,6 +27,7 @@ import {
   needsSettlement,
   settlementChoices,
   shortTime,
+  syncErrorText,
   syncText,
   TAG_LABELS,
   TAG_ORDER,
@@ -250,7 +251,7 @@ export function AccountCard({
           <span class="sub">{subs.join('・')}</span>
           {s?.last_error && (
             <span class="sub warn-text">
-              同期エラー: {s.last_error}（{shortTime(s.last_sync_at, today)}）
+              {syncErrorText(s.last_error)}（{shortTime(s.last_sync_at, today)}）
             </span>
           )}
           {stopped && <span class="sub warn-text">freee の口座連携が止まっています（{link}）。freee の「口座」画面で確認してください。</span>}

@@ -106,7 +106,7 @@ export function parseAmount(s: string): number | null {
 }
 
 export function formatAmount(n: number | null): string {
-  return n === null ? '―' : `¥${n.toLocaleString('ja-JP')}`;
+  return n === null ? '—' : `¥${n.toLocaleString('ja-JP')}`;
 }
 
 export function daysLeftText(days: number): string {

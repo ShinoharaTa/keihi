@@ -200,7 +200,7 @@ export function TaxForm({
         <Switch label="付加保険料" sub="月400円" checked={draft.pension_addon} onChange={(v) => set('pension_addon', v)} />
         <Switch
           label="個人事業税の納税通知が来ている"
-          sub="来ていれば税率5%で入れます"
+          sub="来ていれば税率5%で入れます。"
           checked={draft.biz_tax_rate !== null}
           onChange={(v) => set('biz_tax_rate', v ? BIZ_TAX_RATE : null)}
         />

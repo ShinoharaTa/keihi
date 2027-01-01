@@ -69,7 +69,7 @@ function BalanceTrendAt({ months, reserve, p }: BalanceTrendProps & { p: Plot })
   const loPt = c.pts[lo.i]!;
   const ry = reserve === null ? null : c.y(reserve);
   const xs = months.map((m, i) => ({ m, i })).filter(({ i }) => i === n - 1 || (i % 3 === 0 && n - 1 - i >= 2));
-  const label = `直近 ${n}か月の月末残高。${first.month}の${man(first.total)}円から${last.month}の${man(last.total)}円へ。最低は${lo.month}の${man(lo.total)}円${reserve === null ? '' : `。残す額は${man(reserve)}円`}`;
+  const label = `直近${n}か月の月末残高。${first.month}の${man(first.total)}円から${last.month}の${man(last.total)}円へ。最低は${lo.month}の${man(lo.total)}円${reserve === null ? '' : `。残す額は${man(reserve)}円`}`;
   return (
     <svg class="chart" role="img" aria-label={label} width={p.w} height={p.h} viewBox={`0 0 ${p.w} ${p.h}`}>
       {c.ticks.map((t) => (

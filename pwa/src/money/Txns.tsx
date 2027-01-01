@@ -4,6 +4,7 @@
 // 「同じ摘要にも適用」なら続けて POST /api/tag_rules（exact。同じ口座・同じ摘要の未設定の行にも映す）。支出なら GET …/matches で領収書を読む。
 // - 未保存のまま別の行・別の画面へ移ったら、明細ごとに ui/stash.ts へ預ける。同じ明細を開けば続きから始まる。
 // - 保存を待つ間に離れていても、終わったら開いている明細画面すべてに映す（watchers）。送った内容と同じ下書きだけを片付け、その後の入力は残す。画面は移さない。
+// - 一覧の取得より後に終わった変更は、遅れて届いた応答にも重ねる（late）。保存で絞り込みから外れた行は、一覧・件数・選択から外す（shown）。
 // - キー操作（PC）は ui/keys.ts。J / K で行を移り、Enter で編集欄へ、⌘↵ / Ctrl+↵ で保存、Esc で閉じる。
 // 選択モードと一括（#74 PR4。BulkBar.tsx・selection.ts）: スマホは上の「選択」か行の長押しで入り、行を押すと切り替え、長押しで anchor からその行まで。
 // PC は行頭に常にチェック（Shift で範囲、上のチェックで見えている行をすべて、Esc で解除）。一括は POST /api/bank_txns/bulk_tag を 1 回。
@@ -23,6 +24,7 @@ import {
   emptyFilter,
   failText,
   filterCount,
+  fitsFilter,
   linkedText,
   nextUnset,
   pageCount,
@@ -55,6 +57,7 @@ import {
   bulkBody,
   bulkNotice,
   collectFiltered,
+  dropSel,
   emptySelection,
   escAction,
   FILTERED_PAGE,
@@ -83,22 +86,24 @@ import { useWide } from './useWide.ts';
 // URL で開いた明細を探すときに読む上限（件）
 const SEEK_MAX = 500;
 const COUNT_MAX = 100;
+const LAST_TEXT = '保存しました。読み込んだ未設定の明細はこれで終わりです。';
 
 // 編集中の明細。filter は開いたときの絞り込み（「編集に戻る」で同じ一覧に戻す）。
 type Open = { txn: Txn; draft: EditDraft; filter: Partial<TxnFilter> };
 const stashKey = (id: string) => `txn:${id}`;
 
-// 保存中の明細と、その結果を受け取る画面。保存を始めた画面が閉じていても、開き直した画面に映せるようモジュールで持つ。
-type Saved = { id: string; sent: EditDraft; result: TagResult; rule: boolean };
+// 保存中の明細と、変更の結果を受け取る画面。変更を始めた画面が閉じていても、開き直した画面に映せるようモジュールで持つ。
+// 'saving' は保存中かどうかだけが変わった、'reload' は読み直しが要る（一括の取り消し・ルールの削除）。
+type Saved = { txn: Txn; sent: EditDraft; result: TagResult; rule: boolean };
+type Change = Saved | { bulk: BulkTagResult } | 'saving' | 'reload';
 const saving = new Set<string>();
-const watchers = new Set<(s: Saved | null) => void>();
-const tell = (s: Saved | null) => {
-  for (const fn of [...watchers]) fn(s);
+const watchers = new Set<(c: Change) => void>();
+const tell = (c: Change) => {
+  for (const fn of [...watchers]) fn(c);
 };
 const applySaved = (xs: Txn[], s: Saved): Txn[] => {
-  const src = xs.find((t) => t.id === s.id);
-  const tagged = applyTag(xs, s.id, s.result);
-  return s.rule && src ? applyRuleLocally(tagged, src, s.sent.tag, s.sent.category) : tagged;
+  const tagged = applyTag(xs, s.txn.id, s.result);
+  return s.rule ? applyRuleLocally(tagged, s.txn, s.sent.tag, s.sent.category) : tagged;
 };
 
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-txn=${JSON.stringify(id)}]`);
@@ -173,9 +178,18 @@ export function Txns({
   const now = useRef({ items, cursor, open });
   now.current = { items, cursor, open };
 
+  // 今の読み込みを始めた後に終わった変更。応答は変更前の内容かもしれないので、届いた行にも重ねる。
+  const late = useRef<((xs: Txn[]) => Txn[])[]>([]);
+  const patch = useCallback((fn: (xs: Txn[]) => Txn[]) => {
+    late.current.push(fn);
+    setItems((cur) => (cur ? fn(cur) : cur));
+  }, []);
+
+  // 読めたら、絞り込みに合う行を返す。
   const load = useCallback(
     async (f: TxnFilter, after: string | null) => {
       const n = ++seq.current;
+      late.current = [];
       setLoading(true);
       const r = await getJson<TxnPage>(txnsUrl(f, today, after));
       if (n !== seq.current) return; // 新しい読み込みが後から始まった
@@ -194,9 +208,10 @@ export function Txns({
       setMsg('');
       setFailed(false);
       setLoadedFor(f);
-      setItems((cur) => (after && cur ? [...cur, ...r.data.items] : r.data.items));
+      const got = late.current.reduce((xs, fn) => fn(xs), r.data.items);
+      setItems((cur) => (after && cur ? [...cur, ...got] : got));
       setCursor(r.data.next_cursor);
-      return r.data.items;
+      return got.filter((t) => fitsFilter(t, f));
     },
     [today],
   );
@@ -268,14 +283,20 @@ export function Txns({
   }, [row]);
 
   useEffect(() => {
-    const on = (s: Saved | null) => {
+    const on = (c: Change) => {
       redraw((n) => n + 1);
-      if (!s) return;
-      setItems((cur) => (cur ? applySaved(cur, s) : cur));
+      if (c === 'saving') return;
+      if (c === 'reload') return void reload();
+      if ('bulk' in c) {
+        patch((xs) => applyEffective(xs, c.bulk.effective));
+        // ルールを学んだら同じ摘要の他の行も変わりうるので読み直す。それ以外は応答の effective で行だけ差し替える。
+        return void (c.bulk.learned_rules.length > 0 ? reload() : recount());
+      }
+      patch((xs) => applySaved(xs, c));
       setOpen((o) => {
-        if (o?.txn.id !== s.id) return o;
-        const txn = applyTag([o.txn], s.id, s.result)[0]!;
-        return { ...o, txn, draft: sameDraft(o.draft, s.sent) ? draftOfTxn(txn) : o.draft };
+        if (o?.txn.id !== c.txn.id) return o;
+        const txn = applyTag([o.txn], o.txn.id, c.result)[0]!;
+        return { ...o, txn, draft: sameDraft(o.draft, c.sent) ? draftOfTxn(txn) : o.draft };
       });
       void recount();
     };
@@ -283,8 +304,22 @@ export function Txns({
     return () => void watchers.delete(on);
   }, [recount]);
 
+  // 一覧に出す行。変更で絞り込みから外れた行は除く（未保存の入力がある行は、片付くまで残す）。items には残し、次に進む先の位置に使う。
+  const shown = useMemo(() => items && items.filter((t) => fitsFilter(t, loadedFor ?? filter) || (dirty && t.id === openedId)), [items, loadedFor, filter, dirty, openedId]);
+  useEffect(() => {
+    if (!items || !shown || loadedFor !== filter) return;
+    const out = new Set(items.filter((t) => !shown.includes(t)).map((t) => t.id));
+    setSel((s) => dropSel(s, out));
+    if (shown.length > 0) return;
+    if (!cursor) setMode(false);
+    else if (items.length > 0 && !loading) void load(filter, cursor); // 読み込んだ分がすべて外れたら続きを出す
+  }, [shown, cursor]);
+
   // 保存した後に進む先。一覧の下にある未設定、無ければ上から。
-  const nextOf = (xs: readonly Txn[], id: string) => nextUnset([...xs], id) ?? xs.find((t) => t.tag === 'unset' && !t.excluded && t.id !== id) ?? null;
+  const nextOf = (all: readonly Txn[], id: string) => {
+    const xs = all.filter((t) => t.id === id || fitsFilter(t, filter));
+    return nextUnset(xs, id) ?? xs.find((t) => t.tag === 'unset' && !t.excluded && t.id !== id) ?? null;
+  };
   const goesNext = open !== null && open.txn.tag === 'unset' && items !== null && (nextOf(items, open.txn.id) !== null || (filter.tag === 'unset' && cursor !== null));
 
   const save = async () => {
@@ -294,11 +329,11 @@ export function Txns({
     const here = hold();
     saving.add(txn.id);
     setEditErr('');
-    tell(null);
+    tell('saving');
     const r = await postJson(`/api/bank_txns/${encodeURIComponent(txn.id)}/tag`, { tag: draft.tag, category: draft.category });
     if (r.status !== 200) {
       saving.delete(txn.id);
-      tell(null);
+      tell('saving');
       // 待っている間に離れていたら、別の明細や画面に出さず通知にする。
       const text = saveFailText(r.status, r.body);
       if (here()) setEditErr(text);
@@ -316,22 +351,24 @@ export function Txns({
     // 預かっている入力は、送った内容と同じときだけ消す（待っている間に書き足した分は残す）。
     const kept = peekStash<Open>(stashKey(txn.id));
     if (kept && sameDraft(kept.draft, draft)) clearStash(stashKey(txn.id));
-    tell({ id: txn.id, sent: draft, result: r.body as TagResult, rule });
+    const done: Saved = { txn, sent: draft, result: r.body as TagResult, rule };
+    tell(done);
     const cur = now.current.open;
     const more = cur?.txn.id === txn.id && !sameDraft(cur.draft, draft);
     if (!here() || more) return showToast(warn || `「${txn.description}」を保存しました。`);
     if (next) {
-      const skip = (xs: readonly Txn[]) => applySaved([...xs], { id: txn.id, sent: draft, result: r.body as TagResult, rule });
-      let to = nextOf(skip(now.current.items ?? []), txn.id);
+      let to = nextOf(applySaved(now.current.items ?? [], done), txn.id);
       if (!to && filter.tag === 'unset' && now.current.cursor) to = nextOf((await load(filter, now.current.cursor)) ?? [], txn.id);
       if (!here()) return;
       if (warn) showToast(warn);
       if (to) return goRow(to.id);
-      if (!warn) showToast('保存しました。読み込んだ未設定の明細はこれで終わりです。');
+      if (!warn) showToast(LAST_TEXT);
       return onClose();
     }
-    showToast(warn || '保存しました。');
-    if (!wide) onClose();
+    // 絞り込みから外れた行は一覧に無いので、PC の編集欄も閉じる。
+    const left = !fitsFilter(applyTag([txn], txn.id, done.result)[0]!, filter);
+    showToast(warn || (left && filter.tag === 'unset' ? LAST_TEXT : '保存しました。'));
+    if (!wide || left) onClose();
   };
 
   // 紐付け（documentId と linked = true）・解除（false）。終わったら照合を読み直し、行の印を差し替える。
@@ -348,14 +385,14 @@ export function Txns({
     else if (text) showToast(text);
     if (now.current.open?.txn.id !== txn.id) return;
     const m = await loadMatches(txn);
-    if (m) setItems((cur) => (cur ? cur.map((t) => (t.id === txn.id ? applyMatches(t, m) : t)) : cur));
+    if (m) patch((xs) => xs.map((t) => (t.id === txn.id ? applyMatches(t, m) : t)));
     void recount();
   };
 
   // ---- 行の移動とフォーカス ----
 
   // 表示順の id（J / K と範囲選択に使う）
-  const order = useMemo(() => (items ?? []).map((t) => t.id), [items]);
+  const order = useMemo(() => (shown ?? []).map((t) => t.id), [shown]);
   const wantField = useRef<string | null>(null);
   // 続けて別の行を開く。一覧の行を見える所まで動かす。
   const goRow = (id: string) => {
@@ -496,7 +533,7 @@ export function Txns({
     setSel((s) => ({ ids: new Set(r.ids), anchor: s.anchor }));
   };
 
-  // 一括（tag だけか category だけ）。確定前の確認は出さない。選択はそのまま残す（続けてカテゴリも変えられる）。
+  // 一括（tag だけか category だけ）。確定前の確認は出さない。選択は、絞り込みから外れた行だけを外して残す（続けてカテゴリも変えられる）。
   // 一括が書けたら true（結果の帯を出す）。
   const runBulk = async (change: BulkChange, force = false): Promise<boolean> => {
     if ((bulkBusy && !force) || collecting || sel.ids.size === 0) return false;
@@ -505,6 +542,7 @@ export function Txns({
       setNotice(plainNotice(TOO_MANY_TEXT));
       return false;
     }
+    const here = hold();
     setBulkBusy(true);
     setNotice(null);
     const r = await postJson('/api/bank_txns/bulk_tag', bulkBody(sel.ids, change));
@@ -517,12 +555,12 @@ export function Txns({
     const n = bulkNotice(res);
     setNotice(n);
     if (n.undo) setLastBatch(n.undo);
-    // ルールを学んだら同じ摘要の他の行も変わりうるので読み直す。それ以外は応答の effective で行だけ差し替える。
-    if (res.learned_rules.length > 0) void reload();
-    else {
-      setItems((cur) => (cur ? applyEffective(cur, res.effective) : cur));
-      void recount();
-    }
+    tell({ bulk: res });
+    // 読み込んでいない行も選べるので、外れたかどうかは応答で決める（経費のままの行の領収書の状態は、一括では変わらない）。
+    const out = new Set(res.effective.filter((e) => !fitsFilter({ ...e, receipt: e.tag === 'business' ? filter.receipt : null }, filter)).map((e) => e.id));
+    setSel((s) => dropSel(s, out));
+    const o = now.current.open;
+    if (o && out.has(o.txn.id) && sameDraft(o.draft, draftOfTxn(o.txn)) && here()) onClose();
     return true;
   };
 
@@ -559,7 +597,7 @@ export function Txns({
     if (r.status === 200) {
       setLastBatch((b) => (b === batchId ? null : b));
       setNotice(revertNotice(r.body as RevertResult));
-      void reload();
+      tell('reload');
       return;
     }
     const known = revertFailText(r.status, r.body);
@@ -579,8 +617,8 @@ export function Txns({
       else fail = failText(r.status, r.body);
     }
     setBulkBusy(false);
-    setNotice(plainNotice(fail ? `ルールを削除できませんでした。${fail}` : `ルールを${done}件削除しました`));
-    void reload();
+    setNotice(plainNotice(fail ? `ルールを削除できませんでした。${fail}` : `ルールを${done}件削除しました。`));
+    tell('reload');
   };
 
   const pickerCreate = {
@@ -593,7 +631,7 @@ export function Txns({
   };
   const dock = sel.ids.size > 0 || notice !== null;
   const undoLast = lastBatch !== null && notice?.undo !== lastBatch;
-  const filtered = (wide || selecting) && cursor !== null && items ? countLabel({ n: items.length, more: true }) : null;
+  const filtered = (wide || selecting) && cursor !== null && shown ? countLabel({ n: shown.length, more: true }) : null;
 
   return (
     <div class="split">
@@ -605,7 +643,7 @@ export function Txns({
           </>
         ) : (
           <ScreenHead title="明細" onBack={onBack}>
-            {!wide && items && items.length > 0 && (
+            {!wide && shown && shown.length > 0 && (
               <button type="button" class="btn" onClick={() => setMode(true)}>
                 選択
               </button>
@@ -626,7 +664,7 @@ export function Txns({
             )}
           </div>
         )}
-        {items && items.length === 0 && (
+        {items && shown?.length === 0 && (items.length === 0 || !cursor) && (
           <div class="empty">
             <p>{txnsEmptyText(filter)}</p>
             {filter.q && (
@@ -636,10 +674,10 @@ export function Txns({
             )}
           </div>
         )}
-        {wide && items && items.length > 0 && <SelectBand wide count={sel.ids.size} allChecked={allSelected(sel, order)} onAll={onAll} onDone={endSelect} />}
-        {items && items.length > 0 && (
+        {wide && shown && shown.length > 0 && <SelectBand wide count={sel.ids.size} allChecked={allSelected(sel, order)} onAll={onAll} onDone={endSelect} />}
+        {shown && shown.length > 0 && (
           <TxnList
-            items={items}
+            items={shown}
             f={filter}
             today={today}
             more={cursor !== null}
@@ -665,7 +703,7 @@ export function Txns({
           txn={open.txn}
           draft={open.draft}
           dirty={dirty}
-          pos={unsetPosition(items ?? [], open.txn.id)}
+          pos={unsetPosition(shown ?? [], open.txn.id)}
           next={goesNext}
           cats={cats}
           saving={saving.has(open.txn.id)}

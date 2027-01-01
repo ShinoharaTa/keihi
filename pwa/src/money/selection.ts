@@ -45,6 +45,13 @@ export function keepVisible(s: Selection, visible: readonly string[]): Selection
   return ids.length === s.ids.size && anchor === s.anchor ? s : { ids: new Set(ids), anchor };
 }
 
+// 絞り込みから外れた行（out）だけを選択から外す。読み込んでいない行の選択は残す。何も落ちなければ同じものを返す。
+export function dropSel(s: Selection, out: ReadonlySet<string>): Selection {
+  const ids = [...s.ids].filter((id) => !out.has(id));
+  const anchor = s.anchor !== null && out.has(s.anchor) ? null : s.anchor;
+  return ids.length === s.ids.size && anchor === s.anchor ? s : { ids: new Set(ids), anchor };
+}
+
 // 長押しを計測するのは主のポインタの主ボタン（左クリック・指 1 本目）だけ。
 export const pressStarts = (e: { isPrimary: boolean; button: number }) => e.isPrimary && e.button === 0;
 
@@ -163,22 +170,22 @@ export type BulkNotice = { text: string; undo: string | null; rules: string[]; r
 
 export function bulkNotice(r: BulkTagResult): BulkNotice {
   const rules = r.learned_rules.filter((l) => l.action === 'created').map((l) => l.rule.id);
-  const text = r.changed === 0 ? `変わった明細はありません（${r.unchanged}件は変わらず）` : `${r.changed}件を変えました${r.unchanged > 0 ? `（${r.unchanged}件は変わらず）` : ''}`;
+  const text = r.changed === 0 ? `変わった明細はありません（${r.unchanged}件は変わらず）。` : `${r.changed}件を変えました${r.unchanged > 0 ? `（${r.unchanged}件は変わらず）` : ''}。`;
   return { text, undo: r.changed > 0 ? r.batch_id : null, rules, rulesText: rules.length > 0 ? `ルールを${rules.length}件作りました。` : '' };
 }
 
 // 取り消しの結果。学習は取り消さないので、その一括で作ったルールが残っていれば「消す」を出す。
 export function revertNotice(r: RevertResult): BulkNotice {
-  const text = `${r.reverted}件を元に戻しました${r.skipped > 0 ? `（${r.skipped}件は後から変更済みのため戻せません）` : ''}`;
+  const text = `${r.reverted}件を元に戻しました${r.skipped > 0 ? `（${r.skipped}件は後から変更済みのため戻せません）` : ''}。`;
   const rules = r.learned_rule_ids;
-  return { text, undo: null, rules, rulesText: rules.length > 0 ? `この一括で作ったルール ${rules.length}件は残っています` : '' };
+  return { text, undo: null, rules, rulesText: rules.length > 0 ? `この一括で作ったルール${rules.length}件は残っています。` : '' };
 }
 
 // 取り消しの失敗（409 の理由）。
 export function revertFailText(status: number, body: unknown): string | null {
   const err = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : null;
-  if (status === 409 && err === 'nothing_to_revert') return 'すべて後から変更済みのため戻せません';
-  if (status === 409 && err === 'already_reverted') return 'もう戻してあります';
+  if (status === 409 && err === 'nothing_to_revert') return 'すべて後から変更済みのため戻せません。';
+  if (status === 409 && err === 'already_reverted') return 'もう戻してあります。';
   return null;
 }
 

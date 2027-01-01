@@ -207,7 +207,8 @@ export function BulkNoticeBand({ notice, busy, onUndo, onDeleteRules }: { notice
   return (
     <div class="notice notice-toast" role="status">
       <p>
-        {notice.text} {notice.rulesText}
+        {notice.text}
+        {notice.rulesText}
       </p>
       {notice.undo !== null && (
         <button type="button" class="notice-act" disabled={busy} onClick={() => onUndo(notice.undo!)}>

@@ -378,6 +378,11 @@ export const CSV_ACCOUNT_KINDS: readonly { kind: AccountKind; label: string }[] 
   { kind: 'wallet', label: 'その他' },
 ];
 
+// 口座の同期の失敗（sync_status.last_error。src/bank/sync.ts）の文。last_error は内部の値なので画面に出さない。
+// 「skipped」「truncated」で始まるのは、同期はできて一部の行を飛ばした・打ち切ったとき。
+export const syncErrorText = (e: string): string =>
+  /^(skipped|truncated) /.test(e) ? '一部の明細を取り込めませんでした。時間をおいて再度同期してください。' : '同期できませんでした。時間をおいて再度同期してください。';
+
 // ---- 明細の絞り込み ----
 
 // month は月次から来たときの「その月」（TxnFilter.month）。year は経費の「直近 12 か月」から来たとき（今月を含む 12 か月）。
@@ -476,6 +481,10 @@ export function applyTag(items: Txn[], id: string, r: TagResult): Txn[] {
     return t.receipt && r.effective.tag !== 'business' ? { ...out, receipt: null } : out;
   });
 }
+
+// タグ・カテゴリ・領収書の変更で変わる条件（tag・category・receipt）に、行が今も合うか。期間などの条件はサーバーが絞った行なら変わらない。
+export const fitsFilter = (t: Pick<Txn, 'tag' | 'category' | 'receipt'>, f: TxnFilter): boolean =>
+  (!f.tag || t.tag === f.tag) && (!f.category || (t.category ?? UNCATEGORIZED_QUERY) === f.category) && (!f.receipt || t.receipt === f.receipt);
 
 // 読み込んだ明細の件数と、集計から除く分を除いた支出の合計。
 export function txnSummary(items: Txn[]): { count: number; expense: number } {
@@ -1718,7 +1727,7 @@ export type Matches = { links: MatchLink[]; candidates: MatchCandidate[] };
 const DOC_DONE = ['approved', 'sent', 'verified'];
 // 証憑の 1 行の文「相手・11/3・1,234 円」（無い値は飛ばす）と、確認前なら「確認前」。
 export function docLine(d: DocBrief): string {
-  return [d.vendor || '相手名なし', d.txn_date ? md(d.txn_date) : null, d.amount === null ? null : `${yen(d.amount)}円`, DOC_DONE.includes(d.status) ? null : '確認前'].filter(Boolean).join('・');
+  return [d.vendor || '取引先なし', d.txn_date ? md(d.txn_date) : null, d.amount === null ? null : `${yen(d.amount)}円`, DOC_DONE.includes(d.status) ? null : '確認前'].filter(Boolean).join('・');
 }
 
 // GET /api/expenses
@@ -1803,7 +1812,7 @@ export function applyMatches(t: Txn, m: Matches): Txn {
 // シートの「証憑」の段の 1 行（mail_hint）。「注文 #… の確認メールあり（11/3、example.com）→ …」。
 export function mailHintText(h: MailHint): string {
   const meta = [h.received_on ? md(h.received_on) : null, h.from_domain].filter(Boolean).join('、');
-  return `${h.order_ref ? `注文 #${h.order_ref}の` : '注文の'}確認メールあり${meta ? `（${meta}）` : ''}→ 注文履歴から領収書を保存して共有シートで入れてください`;
+  return `${h.order_ref ? `注文 #${h.order_ref}の` : '注文の'}確認メールあり${meta ? `（${meta}）` : ''}→ 注文履歴から領収書を保存して共有シートで入れてください。`;
 }
 // 紐付けの警告（POST /api/bank_txns/:id/matches の warnings。拒否はされない）。
 export const MATCH_WARNINGS: Record<string, string> = { amount_mismatch: '金額が明細と違います', date_out_of_window: '日付が離れています' };
