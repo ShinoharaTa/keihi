@@ -2,7 +2,7 @@
 // 選んだファイルと入力値は親が持つ（draft.ts。タブを移っても消えない）。
 import { useState } from 'preact/hooks';
 import type { QueueItem } from '../queue/queue.ts';
-import { afterSaved, emptyDraft, isDirty, withFile, type Draft, type DraftChange } from './draft.ts';
+import { afterSaved, emptyDraft, isDirty, withFields, withFile, type Draft, type DraftChange } from './draft.ts';
 import { FieldsEditor } from './FieldsEditor.tsx';
 import { canSend, isHeic, type Fields } from './form.ts';
 
@@ -56,7 +56,7 @@ export function Capture({ today, draft, onDraft, onQueue }: Props) {
     }
   };
 
-  return <CaptureView today={today} draft={draft} msg={msg} onPick={pick} onFields={(fields) => onDraft((d) => ({ ...d, fields }))} onClear={clear} onSubmit={() => void submit()} />;
+  return <CaptureView today={today} draft={draft} msg={msg} onPick={pick} onFields={(patch) => onDraft((d) => withFields(d, patch))} onClear={clear} onSubmit={() => void submit()} />;
 }
 
 // 描画だけ（hooks を使わない。SSR のテスト用に分けている）。
@@ -73,7 +73,7 @@ export function CaptureView({
   draft: Draft;
   msg: string;
   onPick: (e: Event) => void;
-  onFields: (f: Fields) => void;
+  onFields: (patch: Partial<Fields>) => void;
   onClear: () => void;
   onSubmit: () => void;
 }) {

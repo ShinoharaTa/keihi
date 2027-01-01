@@ -31,7 +31,7 @@ function Row({ item, today, onSave, onRemove }: { item: QueueItem } & Pick<Props
         <span class="item-name">{item.name}</span>
       </div>
       {item.lastError && <p class="msg">{reasonText(item.lastError)}</p>}
-      {editable && <FieldsEditor fields={fields} today={today} onChange={setFields} />}
+      {editable && <FieldsEditor fields={fields} today={today} onChange={(patch) => setFields((f) => ({ ...f, ...patch }))} />}
       <div class="row-btns">
         {editable && (
           <button type="button" class="btn btn-primary" disabled={!canSend(fields, today)} onClick={send}>

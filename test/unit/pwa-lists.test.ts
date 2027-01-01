@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { h } from 'preact';
 import type { ViteDevServer } from 'vite';
-import { afterSaved, applyChange, emptyDraft, isDirty, onDay, withFile } from '../../pwa/src/capture/draft.ts';
+import { afterSaved, applyChange, emptyDraft, isDirty, onDay, withFields, withFile, type Draft } from '../../pwa/src/capture/draft.ts';
 import { statusLabel } from '../../pwa/src/list/status.ts';
 import { renderHtml, startSsr } from './pwa-ssr-helpers.ts';
 
@@ -96,6 +96,19 @@ describe('描画', () => {
     for (const c of controls) assert.match(c, / disabled/, `保存中は変えられない: ${c}`);
     assert.doesNotMatch(out, / disabled/);
     assert.doesNotMatch(await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft: d }), /クリア/);
+  });
+
+  test('撮影: 日をまたいだ直後に、種類 → ファイルの順で選んでも受領日は新しい日になる', async () => {
+    const m = (await vite.ssrLoadModule('/src/capture/FieldsEditor.tsx')) as { FieldsEditor: (p: object) => unknown };
+    // 23:59 に描いた画面のボタンを 00:01 に押す
+    let d: Draft = emptyDraft('2026-12-12');
+    const NEXT = '2026-12-13';
+    const tree = m.FieldsEditor({ fields: d.fields, today: '2026-12-12', onChange: (patch: object) => (d = applyChange(d, (x) => withFields(x, patch), NEXT)) });
+    const find = (v: any): any => (Array.isArray(v) ? v.map(find).find(Boolean) : v?.type === 'button' && String(v.props.children).startsWith('電子') ? v : v?.props ? find(v.props.children) : undefined);
+    find(tree).props.onClick();
+    assert.deepEqual([d.fields.kind, d.fields.receivedOn], ['e_transaction', NEXT]);
+    d = applyChange(d, (x) => withFile(x, pdf), NEXT);
+    assert.deepEqual([d.file, d.fields.kind, d.fields.receivedOn], [pdf, 'e_transaction', NEXT]);
   });
 
   test('送信済み: 取引先・金額・日付・日本語の状態・最新 50 件。無い値は「未入力」', async () => {

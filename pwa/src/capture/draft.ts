@@ -26,5 +26,8 @@ export const applyChange = (d: Draft, f: DraftChange, today: string): Draft => f
 // 選んだファイルを入れる。送れない形式（HEIC）なら、先に選んであるファイルと入力値をそのまま残す。
 export const withFile = (d: Draft, f: File): Draft => (isHeic(f.name, f.type) ? d : { ...d, file: f });
 
+// 変えた項目だけを今の入力値に重ねる。
+export const withFields = (d: Draft, patch: Partial<Fields>): Draft => ({ ...d, fields: { ...d.fields, ...patch } });
+
 // 保存できた下書きだけを消す。保存中に別のファイルを選び直していたら、そちらは残す。
 export const afterSaved = (d: Draft, saved: File, today: string): Draft => (d.file === saved ? emptyDraft(today) : { ...d, saving: false });
