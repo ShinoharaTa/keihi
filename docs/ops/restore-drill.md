@@ -2,7 +2,7 @@
 
 ## 1. 自動のリストア訓練（四半期）
 
-`keihi-drill.timer`（1/4/7/10 月の 1 日、JST 09:00 頃）→ `tools/backup/drill.ts`。
+OCI では [日次バックアップ](backup.md) 成功後に当四半期のリストア訓練を行う。コンテナ外では `keihi-drill.timer`（1/4/7/10 月の 1 日、JST 09:00 頃）→ `tools/backup/drill.ts`。
 
 1. `restic check --read-data-subset=5%`（リポジトリの 5% のデータを実際に読んで検証）
 2. `<drill_dir>/drill-<ts>/` に最新の restic スナップショット（tag `keihi`）を全量 `restic restore`
@@ -21,6 +21,18 @@ sqlite3 ~/.local/share/keihi/keihi.db \
 
 - 復元先には全量が入る。`df -h ~/.local/share/keihi` で、原本の合計の 1.2 倍以上の空きがあることを確かめておく。足りなければ `[backup] drill_dir` を別のディスクに。
 - 手で実行する: `~/.nvm/versions/node/v24.20.0/bin/node tools/backup/drill.ts`
+
+### CT 117 で失敗した復元先の片付け
+
+`audit_log` の直近の `backup.drill` 失敗記録から `payload_json.kept_target` を確認する。
+復元先が残る間は日次バックアップだけが続く。調査後、下の `<ts>` を実際の時刻に置き換え、
+対象が記録された訓練用ディレクトリと一致する場合だけ削除する。親ディレクトリや原本は削除しない。
+
+```sh
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp rm -r -- '/data/drill/drill-<ts>'
+```
+
+次の日次成功時に当四半期の訓練が未成功なら再試行する。
 
 ### 失敗したとき
 

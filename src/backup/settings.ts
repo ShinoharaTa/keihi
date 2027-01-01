@@ -60,7 +60,7 @@ export function readResticSecrets(file: string, env = process.env): Record<strin
   if (!st.isFile()) throw new ConfigError(`${file} が通常のファイルではない`);
   const mode = st.mode & 0o777;
   if (mode !== 0o600) throw new ConfigError(`${file} のパーミッションが 0600 ではない（現在 0${mode.toString(8)}）。chmod 600 してから実行する`);
-  if (process.geteuid && st.uid !== process.geteuid()) throw new ConfigError(`${file} の所有者が実行ユーザーと異なる`);
+  if (process.geteuid && st.uid !== process.geteuid()) throw new ConfigError(`${file} の所有者が実行ユーザーと異なる。所有者を確認する`);
   return selectSecrets(parseEnv(readFileSync(file, 'utf8')));
 }
 

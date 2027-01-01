@@ -11,8 +11,8 @@ keihi の DB（スナップショット）と原本（objects/）を restic で�
 
 ## OCI（Proxmox CT 117）から Cloudflare R2 に送る場合
 
-イメージに restic・CA 証明書・CLI が入っている。以下の 5 行が R2 用の必須設定例。
-バケット専用の読み書き用キーを使い、パスワードは別途保管する。CT 設定とその控えの閲覧権限に注意する。
+イメージに restic・CA 証明書・CLI が入っている。Proxmox ホストの `/etc/pve/lxc/117.conf` に次の 5 行を設定する。
+バケット専用の読み書き用キーを使い、パスワードはパスワードマネージャに保管する。CT 設定とその控えの閲覧権限に注意する。
 
 ```text
 lxc.environment.runtime: RESTIC_REPOSITORY=s3:https://<account_id>.r2.cloudflarestorage.com/<bucket>/keihi
@@ -22,25 +22,34 @@ lxc.environment.runtime: AWS_SECRET_ACCESS_KEY=<シークレットアクセス�
 lxc.environment.runtime: AWS_DEFAULT_REGION=auto
 ```
 
-- 任意の `lxc.environment.runtime: KEIHI_BACKUP_SCHEDULE=03:30` は JST の HH:MM。`off` で停止する。初期化中は off にし、変更後は CT を再起動する。
-- `/config/secrets.env` があれば実行 uid 所有・0600 が必要。ファイルだけを読み、不足キーを環境変数で補わない。保存先は従来どおり config.toml の `[backup] repository` が優先。下の `restic init` は環境変数だけを使うため、保存先を重複設定しない。
+- 時刻は JST の `HH:MM`（省略時は `03:30`）。初期化中は `lxc.environment.runtime: KEIHI_BACKUP_SCHEDULE=off` を追加して CT を再起動する。
+- `/config/secrets.env` があれば`KEIHI_RUN_UID`（既定 1000）所有・0600 が必要。ファイルだけを読み、不足キーを環境変数で補わない。保存先は従来どおり config.toml の `[backup] repository` が優先。下の `restic init` は環境変数だけを使うため、保存先を重複設定しない。
 - Web が起動時に `RESTIC_REPOSITORY` を検出すると日次実行する。停止中の分は遡らない。ホストの timer は併用しない。コンテナ外の systemd 構成では明示的に時刻を指定しない限り従来の timer を使う。
-- 日次成功後、当四半期（JST の 1・4・7・10 月始まり）に audit_log の `backup.drill` 成功がなければ訓練する。失敗時は次回の日次成功時に再試行する。失敗した復元先は残るので /data の空き容量を確認する。
+- 日次成功後、当四半期（JST の 1・4・7・10 月始まり）に `audit_log` の `backup.drill` 成功がなければリストア訓練を行う。失敗時の復元先が残っている間は警告を出して訓練だけを見送る。`/data` の空き容量を確認し、[調査後に復元先を削除する](restore-drill.md)。
 
-CT 再起動後、環境変数を引き継ぎ、作業ディレクトリが /app になることを確認してから実行する。
-値は表示しない。作業ディレクトリが異なる場合はスクリプト名に `/app/` を付ける。
+最初のコマンドが終了コード 0 で環境変数の引き継ぎを確認できた場合だけ次に進む。
+`pct exec` は起動スクリプトを通らないため、実行ユーザーと HOME、絶対パスを指定する。
 初期化は新規リポジトリに一度だけ行い、手動の 2 コマンドで成功を確認してから定期実行を有効にする。
 
 ```sh
-pct exec 117 -- sh -c 'pwd; test -n "$RESTIC_REPOSITORY" && test -n "$RESTIC_PASSWORD" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test "$AWS_DEFAULT_REGION" = auto'
-pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups restic init
-pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups node tools/backup/run.ts
-pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups node tools/backup/drill.ts
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp sh -c 'test -n "$RESTIC_REPOSITORY" && test -n "$RESTIC_PASSWORD" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test "$AWS_DEFAULT_REGION" = auto'
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp restic init
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp node /app/tools/backup/run.ts
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp node /app/tools/backup/drill.ts
+```
+
+手動確認後は `KEIHI_BACKUP_SCHEDULE=off` の行を外すか希望時刻に変更して CT を再起動し、起動ログで次回予定時刻（UTC）を確認する。
+
+停止後にロックが残った場合は、定期実行を `off` にして再起動し、同じリポジトリを使う全端末で restic が停止していることを確認する。
+次のコマンドで古いロックを解除し、手動確認後に定期実行を戻す。
+
+```sh
+pct exec 117 -- setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp restic unlock
 ```
 
 ## 1. restic を入れる（ユーザー領域。sudo 不要）
 
-apt の restic は古いことがあるので、GitHub release のバイナリを `~/.local/bin` に入れる。
+OCI イメージでは apt 版を同梱するため、この節は不要。コンテナ外では apt の restic は古いことがあるので、GitHub release のバイナリを `~/.local/bin` に入れる。
 この手順はリポジトリからは実行しない（手作業）。`<ver>` は https://github.com/restic/restic/releases の最新版（例 `0.18.0`）。
 
 ```sh

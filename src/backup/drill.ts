@@ -85,8 +85,8 @@ export async function runDrill(opts: DrillOptions): Promise<DrillResult> {
     failureCount: 0,
   };
   try {
-    if (!settings.repository) throw new Error('restic の保存先が無い（config.toml の [backup] repository か secrets.env の RESTIC_REPOSITORY）');
-    if (!settings.resticEnv.RESTIC_PASSWORD) throw new Error(`${settings.secretsPath} に RESTIC_PASSWORD が無い`);
+    if (!settings.repository) throw new Error('restic の保存先が無い（config.toml の [backup] repository か secrets.env または環境変数の RESTIC_REPOSITORY）');
+    if (!settings.resticEnv.RESTIC_PASSWORD) throw new Error(`RESTIC_PASSWORD が secrets.env または環境変数に設定されていない`);
 
     const c = await restic.run('check', [`--read-data-subset=${settings.readDataSubset}`]);
     res.check = c.code === 0 ? 'ok' : 'failed';

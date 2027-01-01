@@ -79,7 +79,7 @@ pass '/health・/health/live・/health/ready'
 # 設定の無い状態で両 CLI が DB と restic を見つけ、外部通信前に止まること。
 for task in run drill; do
   code=0
-  output=$("$DOCKER" exec "$NAME" setpriv --reuid=1000 --regid=1000 --init-groups node "tools/backup/$task.ts" 2>&1) || code=$?
+  output=$("$DOCKER" exec -w / -e HOME=/root "$NAME" setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp node "/app/tools/backup/$task.ts" 2>&1) || code=$?
   [[ "$code" == 1 && "$output" == *保存先が無い* ]] || fail "backup/$task.ts の起動"
 done
 pass 'uid 1000 で backup/run.ts・drill.ts を実行'

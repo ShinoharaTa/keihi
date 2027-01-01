@@ -486,6 +486,36 @@ describe('OCI の定期バックアップ', () => {
     assert.ok(drillDue(db, Date.parse('2026-12-31T15:00Z')));
   });
 
+  test('失敗した復元先が残る間は日次だけ実行し、削除後に訓練を再開する', async () => {
+    const target = path.join(dataDir, 'drill', 'drill-test');
+    await mkdir(target, { recursive: true });
+    appendAudit(db, { actor: 'backup', action: 'backup.drill', entity: 'backup', payload: { ok: false, kept_target: target } }, T0);
+    const tasks: string[] = [];
+    const warnings: string[] = [];
+    const logger = { warn: (msg: string) => void warnings.push(msg), info() {}, error() {} };
+    const cycle = backupCycle(async (task) => {
+      tasks.push(task);
+      return { code: 0, signal: null };
+    }, () => drillDue(db, +T0 + DAY, logger), logger);
+    await cycle();
+    assert.deepEqual(tasks, ['run']);
+    assert.equal(warnings.length, 1);
+    await rm(target, { recursive: true });
+    await cycle();
+    assert.deepEqual(tasks, ['run', 'run', 'drill']);
+    assert.equal(warnings.length, 1);
+  });
+
+  test('環境変数の保存先がファイル優先で無視されたら値を出さず警告する', async () => {
+    await writeFile(path.join(configDir, 'secrets.env'), 'RESTIC_PASSWORD=test-password');
+    const lines: string[] = [];
+    const record = (line: string) => void lines.push(line);
+    startBackupSchedule(db, { configDir, dataDir }, createLogger({ service: 'test', env: { LOG_FORMAT: 'json' }, out: record, err: record }), secrets)();
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /warn.*secrets.env/);
+    assert.doesNotMatch(lines[0], /test-password|test-repo|test-secret/);
+  });
+
   test('多重実行を飛ばし、失敗時は訓練せず例外の値をログに残さない', async () => {
     const tasks: string[] = [];
     const messages: string[] = [];
@@ -493,12 +523,13 @@ describe('OCI の定期バックアップ', () => {
     const cycle = backupCycle(async (task) => {
       tasks.push(task);
       if (tasks.length === 1) throw new Error(secrets.RESTIC_PASSWORD);
-      return tasks.length !== 2;
+      return { code: tasks.length === 2 ? null : 0, signal: tasks.length === 2 ? 'SIGTERM' : null };
     }, () => true, { info: record, error: record });
     await Promise.all([cycle(), cycle()]);
     await cycle();
     await cycle();
     assert.deepEqual(tasks, ['run', 'run', 'run', 'drill']);
+    assert.match(messages.join(''), /"code":null,"signal":"SIGTERM"/);
     assert.doesNotMatch(messages.join(''), /test-password/);
   });
 });

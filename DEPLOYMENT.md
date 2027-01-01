@@ -141,6 +141,7 @@ Google の認可とトークンはホストが違うので、base にまとめ�
 | `KEIHI_CONFIG_DIR` | `/config` | `config.toml`・`secrets.env` を探す場所（無くてよい） |
 | `KEIHI_BIND_HOST` | `0.0.0.0` | 待ち受けるアドレス（`127.0.0.1` か `0.0.0.0`） |
 | `KEIHI_WEB_PORT` | `8795` | 待ち受けるポート |
+| `KEIHI_BACKUP_SCHEDULE` | `03:30` | `RESTIC_REPOSITORY` 設定時の実行時刻（JST の `HH:MM`）。`off` で停止する |
 | `KEIHI_RUN_UID`・`KEIHI_RUN_GID` | `1000`・`1000` | root で起動したときに切り替える uid / gid（§2。`/data` の所有者もこれにそろう）。0 は不可。CT の uid の対応範囲（unprivileged の既定は 0〜65535）の中で指定する |
 | `KEIHI_WORKER_MODE` | `spawn` | worker を子プロセスで動かす |
 | `KEIHI_MIGRATE_ON_START` | `1` | 起動時に未適用のマイグレーションを適用する（§6） |
@@ -353,7 +354,7 @@ Proxmox には、動いている CT のイメージを入れ替える機能が�
 | # | 課題 | 今の状態・案 |
 |---|---|---|
 | 1 | **OAuth の再認可**（freee・Gmail） | 認可コードを端末に貼る CLI（`node src/cli/keihi.ts freee auth`）しか無い。CT では `pct exec <CTID> -- /usr/local/bin/keihi-entrypoint node /app/src/cli/keihi.ts freee auth` で実行する想定（対話の入力が通るかは**未確認**）。画面から再認可できるようにするなら別の作業が要る |
-| 2 | **バックアップ** | [R2 の設定と初期化](docs/ops/backup.md)後、日次バックアップと四半期の復元訓練を確認する |
+| 2 | **バックアップ** | [R2 の設定と初期化](docs/ops/backup.md)後、日次バックアップと四半期のリストア訓練を確認する |
 | 3 | **読み取り専用の調査経路** | SQLite なので SQL をネットワーク越しに投げられない。エクスポートしたファイルを持ち出す経路が要る |
 | 4 | **Access のセッション切れ** | PWA を開いたままセッションが切れると、API の応答がログイン画面へのリダイレクトになり、画面にはエラーとして出る。開き直せば戻る。検知して再読み込みを促す表示は未実装 |
 | 5 | **停止時のジョブ** | 停止のとき、20 秒待っても終わらないジョブは打ち切られる（更新のたびに起きうる）。15 分後に自動で取り直される |
