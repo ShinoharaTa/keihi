@@ -25,8 +25,10 @@ export function documentsRoutes(deps: Pick<AppDeps, 'db' | 'config' | 'now'>): H
     const s = c.req.query('status');
     if (s !== undefined && !(LIST_FILTERS as readonly string[]).includes(s)) return c.json({ reason: 'invalid_status' }, 400);
     const filter = (s ?? null) as ListFilter | null;
-    const items = listDocuments(deps.db, filter, { now: now(), calendar: calendar(), limit: filter === null ? LIMIT : FILTERED_LIMIT });
-    return c.json({ items });
+    const offset = Number(c.req.query('offset') ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ reason: 'invalid_offset' }, 400);
+    const items = listDocuments(deps.db, filter, { offset, now: now(), calendar: calendar(), limit: filter === null ? LIMIT : FILTERED_LIMIT });
+    return c.json({ items, ...(filter === 'review' && items.length === FILTERED_LIMIT ? { next_offset: offset + items.length } : {}) });
   });
   r.get('/documents/counts', (c) => {
     const t = now();

@@ -74,6 +74,7 @@ export class FakeNode {
     return [];
   }
   focus() {}
+  showModal() {}
   scrollIntoView() {}
   get text(): string {
     return this.nodeType === 3 ? this.data : this.childNodes.map((c) => c.text).join('');

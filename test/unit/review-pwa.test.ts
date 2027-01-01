@@ -102,11 +102,11 @@ describe('入力と表示', () => {
     assert.equal(parseAmount(''), null);
   });
   test('errorText', () => {
-    assert.equal(errorText(422, { reason: 'missing_required', fields: ['txn_date', 'payment'] }), '未入力: 日付・支払手段');
-    assert.match(errorText(409, {}), /読み直しました/);
+    assert.equal(errorText(422, { reason: 'missing_required', fields: ['txn_date', 'payment'] }), '日付・支払手段を入力してください。');
+    assert.match(errorText(409, {}), /最新の内容/);
     assert.match(errorText(0, null), /通信できません/);
     assert.equal(readFailText('カード', 0), '通信できませんでした。電波の良い所で開き直してください。');
-    assert.equal(readFailText('カード', 500), 'カードを読み込めませんでした。時間をおいて開き直してください（HTTP 500）。');
+    assert.equal(readFailText('カード', 500), 'カードを読み込めませんでした。時間をおいて開き直してください。');
     assert.equal(errorText(422, { reason: 'not_sendable', messages: ['内訳を直してください。', '按分を直してください。'] }), '内訳を直してください。 按分を直してください。');
   });
 });
@@ -114,13 +114,13 @@ describe('入力と表示', () => {
 describe('要対応タブ（T4-5）', () => {
   test('理由の文言・解消の URL と結果の文', () => {
     assert.equal(reasonText('upload_rejected'), 'freee に証憑を送れませんでした');
-    assert.equal(reasonText('something_new'), '要対応（something_new）');
+    assert.equal(reasonText('something_new'), '内容を確認してください');
     assert.equal(resolveUrl('01 X'), '/api/documents/01%20X/attention/resolve');
     assert.equal(resolveMessage('retry', 200), 'もう一度試します。');
     assert.equal(resolveMessage('dismiss', 200), '対応済みにしました。');
     assert.match(resolveMessage('retry', 409), /自動では直せません/);
     assert.match(resolveMessage('retry', 0), /通信できません/);
-    assert.equal(resolveMessage('retry', 500), '処理できませんでした。時間をおいてもう一度試してください（HTTP 500）。');
+    assert.equal(resolveMessage('retry', 500), '処理できませんでした。時間をおいてもう一度試してください。');
     for (const r of ['upload', 'extract', 'meta', 'send']) assert.match(reasonText(`${r}_retries_exhausted`), /繰り返し失敗しました$/);
   });
 

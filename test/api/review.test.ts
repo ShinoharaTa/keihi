@@ -623,6 +623,9 @@ describe('GET /api/documents（T2-11）', () => {
 
     const rv = (await (await app.request('/api/documents?status=review')).json()) as { items: any[] };
     assert.deepEqual(rv.items.map((i) => i.id), [past, soon, late]);
+    const tail = (await (await app.request('/api/documents?status=review&offset=2')).json()) as { items: { id: string }[] };
+    assert.deepEqual(tail.items.map((i) => i.id), [late]);
+    assert.equal((await app.request('/api/documents?status=review&offset=-1')).status, 400);
     assert.deepEqual(rv.items.map((i) => i.days_left), [-1, 1, 8]);
     assert.deepEqual(rv.items.map((i) => i.urgent), [true, true, false]);
 

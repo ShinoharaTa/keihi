@@ -19,7 +19,7 @@ const TYPES: Record<string, string> = {
 };
 
 // HTML・URL・外部の画像を描画しない方針（a2ui-review-ui.md §2.1）に合わせて、読み込み元を自分だけに絞る。
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 async function resolveFile(root: string, urlPath: string): Promise<string | null> {
   let p: string;

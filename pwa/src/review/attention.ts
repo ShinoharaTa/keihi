@@ -41,7 +41,7 @@ const REASONS: Record<string, string> = {
 };
 
 export function reasonText(reason: string): string {
-  return REASONS[reason] ?? `要対応（${reason}）`;
+  return REASONS[reason] ?? `内容を確認してください`;
 }
 
 // freee が取引の作成を拒否したときの検証メッセージ（detail.remote_messages）。空でない文字列だけ。
@@ -57,5 +57,5 @@ export function resolveMessage(action: AttentionAction, status: number): string 
   if (status === 200) return action === 'retry' ? 'もう一度試します。' : '対応済みにしました。';
   if (status === 0) return '通信できませんでした。もう一度押してください。';
   if (status === 409) return 'すでに対応済みか、自動では直せません。一覧を読み直しました。';
-  return `処理できませんでした。時間をおいてもう一度試してください（HTTP ${status}）。`;
+  return `処理できませんでした。時間をおいてもう一度試してください。`;
 }
