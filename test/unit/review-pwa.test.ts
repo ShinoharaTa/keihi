@@ -71,7 +71,7 @@ describe('確定の本文（U8）', () => {
     const v = values();
     assert.deepEqual(requestBody('C', dm(v), v), { card_id: 'C', expected_version: 2 });
   });
-  test('第 2 候補を選ぶと科目と税区分が変わり、その項目だけ送る', () => {
+  test('第2 候補を選ぶと科目と税区分が変わり、その項目だけ送る', () => {
     const v = values();
     const d = pickCandidate(v, { account_id: '2', tax_id: 'taxable_8_reduced' });
     assert.deepEqual(changedValues(v, d), { account_id: '2', tax_id: 'taxable_8_reduced' });
@@ -84,7 +84,7 @@ describe('確定の本文（U8）', () => {
     assert.deepEqual(requestBody('C', scan, v, false), { card_id: 'C', expected_version: 2, integrity_checked: false });
     assert.deepEqual(requestBody('C', dm(v), v, true), { card_id: 'C', expected_version: 2 });
   });
-  test('確定ボタンは R10 の必須がそろったときだけ押せる', () => {
+  test('確定ボタンは R10の必須がそろったときだけ押せる', () => {
     assert.equal(canApprove(values()), true);
     assert.equal(canApprove(values({ payment: null })), false);
     assert.deepEqual(missingRequired(values({ payment: null, txn_date: null })), ['txn_date', 'payment']);
@@ -151,10 +151,10 @@ describe('要対応タブ（T4-5）', () => {
 describe('バックアップの警告帯', () => {
   const now = new Date('2026-10-17T03:00:00.000Z');
   const drill = (ok: boolean) => ({ at: '2026-10-16T00:00:00.000Z', ok, failure_count: ok ? 0 : 2 });
-  test('2 日以内に成功し drill も成功なら出さない。古い・一度も無い・drill 失敗なら出す', () => {
+  test('2日以内に成功し drill も成功なら出さない。古い・一度も無い・drill 失敗なら出す', () => {
     assert.equal(backupWarning({ last_success_at: '2026-10-15T04:00:00.000Z', last_drill: drill(true) }, now), null);
     assert.equal(backupWarning({ last_success_at: '2026-10-15T04:00:00.000Z', last_drill: null }, now), null);
-    assert.match(backupWarning({ last_success_at: '2026-10-15T02:59:59.000Z', last_drill: drill(true) }, now)!, /2026-10-15 から止まっています/);
+    assert.match(backupWarning({ last_success_at: '2026-10-15T02:59:59.000Z', last_drill: drill(true) }, now)!, /2026-10-15から止まっています/);
     assert.match(backupWarning({ last_success_at: null, last_drill: null }, now)!, /一度も成功していません/);
     assert.match(backupWarning({ last_success_at: '2026-10-16T04:00:00.000Z', last_drill: drill(false) }, now)!, /drill/);
     assert.equal(backupWarning(undefined, now), null);
@@ -170,7 +170,7 @@ describe('freee の再認証の帯', () => {
 });
 
 describe('メールの再認証の帯', () => {
-  test('reauth_required のアカウントごとに 1 本。取り込みが無効・mail が無いなら出さない', () => {
+  test('reauth_required のアカウントごとに1本。取り込みが無効・mail が無いなら出さない', () => {
     const accounts = [
       { id: 'personal', reauth_required: true, attention_count: 0 },
       { id: 'work', reauth_required: false, attention_count: 2 },

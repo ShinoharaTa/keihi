@@ -35,9 +35,9 @@ export const shiftPeriod = (span: Span, start: string, n: number): string => add
 export function periodLabel(span: Span, start: string): string {
   const y = yearOf(start);
   const m = monOf(start);
-  if (span === 'month') return `${y} 年 ${m} 月`;
-  if (span === 'quarter') return `${y} 年 ${m}〜${m + 2} 月`;
-  return `${y} 年`;
+  if (span === 'month') return `${y}年 ${m}月`;
+  if (span === 'quarter') return `${y}年 ${m}〜${m + 2}月`;
+  return `${y}年`;
 }
 // 棒の下のラベル（短く）。年は 1 月始まりの期間と最初の棒にだけ別の行で出す（yearMark）。
 export function periodShort(span: Span, start: string): string {
@@ -211,6 +211,6 @@ export function txnsFilter(span: Span, p: Pick, side: Side): Partial<TxnFilter> 
     category: p.category === undefined ? '' : (p.category ?? UNCATEGORIZED_QUERY),
     side,
     excluded: '0',
-    pillLabel: `分析 · ${SIDE_LABELS[side]}`,
+    pillLabel: `分析・${SIDE_LABELS[side]}`,
   };
 }

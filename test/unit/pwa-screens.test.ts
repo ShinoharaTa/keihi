@@ -8,7 +8,7 @@ import type { ViteDevServer } from 'vite';
 import type { Intent, View } from '../../pwa/src/nav/route.ts';
 import type { Entry, Router } from '../../pwa/src/nav/router.ts';
 import { fakeFetch, fakeWin, FakeNode, installDom } from './pwa-dom-helpers.ts';
-import { reviewKeyAction } from '../../pwa/src/review/keys.ts';
+import { keyAction } from '../../pwa/src/ui/keys.ts';
 import { startSsr } from './pwa-ssr-helpers.ts';
 
 const TODAY = '2026-12-18';
@@ -126,7 +126,7 @@ let close: () => void;
 let stash: typeof import('../../pwa/src/ui/stash.ts');
 let notices: typeof import('../../pwa/src/ui/notices.ts');
 
-const settle = () => new Promise((r) => setTimeout(r, 90)); // hooks の effect（最長 35ms）が続けて 2 回動くまで
+const settle = () => new Promise((r) => setTimeout(r, 90)); // hooks の effect（最長 35ms）が続けて 2回動くまで
 const until = async (ok: () => unknown, what: string) => {
   for (let i = 0; i < 200; i++) {
     if (ok()) return settle();
@@ -220,7 +220,7 @@ describe('遅れた応答と保存していない入力', () => {
   afterEach(async () => {
     close();
     await settle();
-    for (const k of ['review:D1', 'review:D2', 'tax', 'accounts:new', 'accounts:edit:A1', 'accounts:edit:A2', 'schedule:new', 'schedule:item:S1', 'schedule:item:S2']) stash.clearStash(k);
+    for (const k of ['review:D1', 'review:D2', 'tax', 'accounts:new', 'accounts:edit:A1', 'accounts:edit:A2', 'schedule:new', 'schedule:item:S1', 'schedule:item:S2', 'txn:1', 'txn:2']) stash.clearStash(k);
     notices.dismissToast();
     net.restore();
   });
@@ -288,7 +288,8 @@ describe('遅れた応答と保存していない入力', () => {
       const { Preview } = await vite.ssrLoadModule('/src/review/ReviewCard.tsx');
       render(h(Preview, { src: '/image', loadZoom: () => Promise.reject(new Error()) }), root as never);
       await click('拡大');
-      assert.match(root.text, /拡大を開けませんでした/);
+      assert.match(root.text, /拡大を開けませんでした。ページを再読み込みしてください。/);
+      assert.ok(button('再読み込み'));
       assert.equal(root.all('img')[0]?.attrs.get('src'), '/image');
       assert.ok(button('拡大'));
     });
@@ -318,7 +319,7 @@ describe('遅れた応答と保存していない入力', () => {
       await go('more');
       assert.equal(stash.peekStash('review:D1'), null);
     });
-    test('409 は自動再送せず自分の取引先と最新の金額を残す。成功時に退避を消す', async () => {
+    test('409は自動再送せず自分の取引先と最新の金額を残す。成功時に退避を消す', async () => {
       await start('#/review/D1');
       await sees('重複にする');
       await type(root.all('input')[0], '手入力');
@@ -342,7 +343,7 @@ describe('遅れた応答と保存していない入力', () => {
       assert.equal(stash.peekStash('review:D1'), null);
     });
     test('PC のキー操作は入力、修飾、長押し、変換中を区別する', () => {
-      const key = (key: string, props: Partial<KeyboardEvent> = {}, typing = false) => reviewKeyAction({ key, ...props } as KeyboardEvent, typing, true);
+      const key = (key: string, props: Partial<KeyboardEvent> = {}, typing = false) => keyAction({ key, ...props } as KeyboardEvent, typing, true);
       assert.equal(key('J'), 1);
       assert.equal(key('K'), -1);
       assert.equal(key('j'), 1);
@@ -351,8 +352,8 @@ describe('遅れた応答と保存していない入力', () => {
       for (const props of [{ repeat: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { isComposing: true }]) assert.equal(key('k', props), undefined);
       assert.equal(key('Enter'), 'edit');
       assert.equal(key('Escape', {}, true), 'close');
-      assert.equal(key('Enter', { metaKey: true }, true), 'approve');
-      assert.equal(key('Enter', { ctrlKey: true }), 'approve');
+      assert.equal(key('Enter', { metaKey: true }, true), 'submit');
+      assert.equal(key('Enter', { ctrlKey: true }), 'submit');
     });
     test('J で移動すると未保存入力を退避し、K で復元する', async () => {
       const old = window.matchMedia;
@@ -439,30 +440,146 @@ describe('遅れた応答と保存していない入力', () => {
       for (const w of net.waiting.splice(0)) w.resolve(new Response(JSON.stringify({ items: LIST(w.url) ? [txn('1'), txn('2')] : [], next_cursor: next })));
       await sees('摘要1');
     };
-    const saved = { effective: [], tag: 'unset', category: null, tag_source: 'manual' };
-    test('保存の応答を待つ間に離れたら、次の明細を開かない', async () => {
-      await start('#/txns?period=all');
+    const saved = { effective: { tag: 'business', category: 'food', source: 'override' } };
+    const radio = (t: string) => root.all('button').find((b) => b.getAttribute('role') === 'radio' && b.text.includes(t));
+    const checked = (t: string) => radio(t)?.getAttribute('aria-checked');
+    const open = async (id: string) => go('txns', router.current().intent, id);
+    // 事業・食費を選ぶ（保存できる状態にする）
+    const fill = async () => {
+      await sees('事業か私用を選んでください');
+      await fire(radio('事業'), 'click');
+      assert.ok(button('カテゴリを選んでください'));
+      await fire(radio('食費'), 'click');
+    };
+    const key = async (k: string, over: object = {}, typing = false) => {
+      for (const f of [...((document as unknown as FakeNode).listeners.get('keydown') ?? [])]) f({ key: k, target: { matches: () => typing, closest: () => null }, preventDefault: () => {}, ...over });
+      await settle();
+    };
+    const wideScreen = async (run: () => Promise<void>) => {
+      const old = window.matchMedia;
+      window.matchMedia = (q) => Object.assign(old(q), { matches: true });
+      try {
+        await run();
+      } finally {
+        window.matchMedia = old;
+      }
+    };
+    beforeEach(() => {
+      net.routes['/api/categories?all=1'] = { items: [{ id: 'food', label: '食費', color: 0 }], uncategorized_label: '未分類' };
+    });
+
+    test('未設定の絞り込み中は、保存したら次の未設定を開く', async () => {
+      await start('#/txns?period=all&filter=unset');
       await serveList();
-      await go('txns', router.current().intent, '1');
-      await sees('保存して次の未設定へ');
+      await open('1');
+      await fill();
+      await click('保存して次の未設定へ');
+      net.reply('/tag', saved);
+      await until(() => router.current().id === '2', '次の明細');
+      assert.equal(stash.peekStash('txn:1'), null);
+    });
+    test('保存の応答を待つ間に離れたら、成功しても引き戻さず、預かった入力は片付ける', async () => {
+      await start('#/txns?period=all&filter=unset');
+      await serveList();
+      await open('1');
+      await fill();
       await click('保存して次の未設定へ');
       await go('more');
       net.reply('/tag', saved);
       await settle();
       assert.equal(router.current().view, 'more');
+      assert.equal(stash.peekStash('txn:1'), null);
     });
-    test('待つ間にシートを閉じて別の明細を開いても、閉じたり移ったりしない', async () => {
+    test('離れた後に保存が失敗したら、入力を預かったまま知らせる', async () => {
+      await start('#/txns?period=all&filter=unset');
+      await serveList();
+      await open('1');
+      await fill();
+      await click('保存して次の未設定へ');
+      await go('more');
+      net.reply('/tag', {}, 503);
+      await settle();
+      assert.equal(router.current().view, 'more');
+      assert.ok(stash.peekStash('txn:1'));
+      assert.match(toast()?.text ?? '', /保存/);
+      assert.equal(toast()?.action?.label, '編集に戻る');
+    });
+    test('待つ間に閉じて別の明細を開いても、閉じたり移ったりしない', async () => {
       await start('#/txns?period=all');
       await serveList();
-      await go('txns', router.current().intent, '1');
-      await sees('保存して閉じる');
-      await click('保存して閉じる');
+      await open('1');
+      await fill();
+      await click('保存して次の未設定へ');
       router.back();
       await settle();
-      await go('txns', router.current().intent, '2');
+      await open('2');
       net.reply('/tag', saved);
       await settle();
       assert.equal(router.current().id, '2');
+    });
+    test('保存せずに閉じると対象ごとに預かり、「編集に戻る」で同じ入力を開く。「変更を戻す」で捨てる', async () => {
+      await start('#/txns?period=all');
+      await serveList();
+      await open('1');
+      await fill();
+      router.back();
+      await settle();
+      assert.equal(toast()?.text, '保存せずに閉じました。');
+      await open('2');
+      assert.ok(button('事業か私用を選んでください'), '別の明細には混ざらない');
+      toast()?.action?.onClick();
+      await settle();
+      assert.equal(router.current().id, '1');
+      assert.deepEqual([checked('事業'), checked('食費')], ['true', 'true']);
+      router.back();
+      await settle();
+      assert.equal(router.current().id, undefined, '別の明細の上に重ねて開かないので、1 回で一覧へ戻る');
+      await open('1');
+      await click('変更を戻す');
+      assert.equal(stash.peekStash('txn:1'), null);
+      assert.ok(button('事業か私用を選んでください'));
+    });
+    test('PC: J/K で移ると未保存の入力を預かる。入力中は動かない。Ctrl+Enter で保存、Esc で閉じる', async () => {
+      await wideScreen(async () => {
+        await start('#/txns?period=all&filter=unset');
+        await serveList();
+        await key('j');
+        assert.equal(router.current().id, '1');
+        await fill();
+        await key('j', {}, true);
+        assert.equal(router.current().id, '1', '入力中');
+        await key('J');
+        assert.equal(router.current().id, '2');
+        assert.ok(stash.peekStash('txn:1'));
+        await key('k');
+        assert.deepEqual([router.current().id, checked('食費')], ['1', 'true']);
+        await key('Enter', { ctrlKey: true });
+        net.reply('/tag', saved);
+        await until(() => router.current().id === '2', '次の明細');
+        await key('Escape');
+        assert.equal(router.current().id, undefined);
+      });
+    });
+    test('幅が変わっても（シート → 固定の編集欄）同じ入力を続けられる', async () => {
+      const old = window.matchMedia;
+      const on = new Set<() => void>();
+      const mq = { matches: false, addEventListener: (_: string, f: () => void) => void on.add(f), removeEventListener: (_: string, f: () => void) => void on.delete(f) };
+      window.matchMedia = (() => mq) as never;
+      const roles = () => root.all('section').map((x) => x.getAttribute('role'));
+      try {
+        await start('#/txns?period=all');
+        await serveList();
+        await open('1');
+        await fill();
+        assert.ok(roles().includes('dialog'));
+        mq.matches = true;
+        on.forEach((f) => f());
+        await settle();
+        assert.ok(roles().includes('region') && !roles().includes('dialog'));
+        assert.deepEqual([checked('事業'), checked('食費')], ['true', 'true']);
+      } finally {
+        window.matchMedia = old;
+      }
     });
     test('直リンクの明細を探している間に離れたら、引き戻さない', async () => {
       await start('#/txns/99?period=all');

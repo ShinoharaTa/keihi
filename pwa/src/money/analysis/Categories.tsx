@@ -1,7 +1,7 @@
 // カテゴリ管理（#74 PR5。台帳 bank_categories。docs/cashflow.md §5）。分析の画面の「カテゴリ管理」から開き、「戻る」で分析へ。
 // 分析と同じチャンク（Analysis.tsx が出す）。殻の Categories が hooks と API、描画は CategoriesView（wide を受ける。SSR のスナップショットで試す）。
-// 一覧（アーカイブしていないもの。台帳の順）: 色の点・名前・標準（builtin）の印・「上へ / 下へ」・「改名」・「色」・「アーカイブ」（other には出さない）。
-// 「新しく作る」（名前と 12 色）。下に「アーカイブ済み (n)」の折りたたみ（「戻す」）。改名・色・新しく作るは同じシート（PC も同じ）。
+// 一覧（アーカイブしていないもの。台帳の順）: 色の点・名前・標準（builtin）の印・「↑ / ↓」・「改名」・「色」・「アーカイブ」（other には出さない）。
+// 「新しく作る」（名前と 12 色）。下に「アーカイブ済み（n）」の折りたたみ（「戻す」）。改名・色・新しく作るは同じシート（PC も同じ）。
 // 並べ替えは隣と sort_order を入れ替える 2 件の PATCH（ドラッグは使わない）。変えるたびに台帳を読み直す（onChanged = Money の loadCats）。
 // スマホと PC で出る項目・できる操作は同じで、並べ方だけ変える（PC は 1 行、スマホは名前の下にボタンの段）。
 import { useState } from 'preact/hooks';
@@ -11,7 +11,7 @@ import { assignable, CATEGORY_COLORS, categoryLabelError, failText, type Categor
 import { ScreenHead } from '../../ui/Head.tsx';
 import { useWide } from '../useWide.ts';
 import { categoryColor } from './colors.ts';
-import { Sheet } from './parts.tsx';
+import { Sheet } from '../../ui/Sheet.tsx';
 
 // 入力中の操作。new は id = null。
 export type CatEdit = { kind: 'new' | 'rename' | 'color'; id: string | null; draft: CategoryDraft };
@@ -58,18 +58,18 @@ function CatRow({
   onArchive: () => void;
 }) {
   return (
-    <li class="m-catman-row">
-      <span class="m-catman-name">
+    <li class="catman-row">
+      <span class="catman-name">
         <Dot cls={categoryColor(cats, c.id)} />
         <b>{c.label}</b>
-        {c.builtin && <span class="m-badge m-catman-std">標準</span>}
+        {c.builtin && <span class="sub">標準</span>}
       </span>
-      <span class="m-catman-acts">
+      <span class="catman-acts">
         <button type="button" class="btn" aria-label={`${c.label}を上へ`} disabled={busy || first} onClick={() => onMove(-1)}>
-          上へ
+          ↑
         </button>
         <button type="button" class="btn" aria-label={`${c.label}を下へ`} disabled={busy || last} onClick={() => onMove(1)}>
-          下へ
+          ↓
         </button>
         <button type="button" class="btn" disabled={busy} onClick={() => onEdit('rename')}>
           名前を変更
@@ -123,24 +123,24 @@ export function CategoriesView({
   const active = assignable(cats);
   const archived = (cats?.items ?? []).filter((c) => c.archived);
   return (
-    <div class={wide ? 'm-main m-catman m-catman-wide' : 'm-main m-catman'}>
+    <div class="screen">
       {msg && (
-        <p class="m-msg" role="status">
+        <p class="msg" role="status">
           {msg}
         </p>
       )}
-      {!cats && <p class="m-empty">読み込み中…</p>}
+      {!cats && <p class="empty">読み込み中…</p>}
       {cats && (
-        <section class="m-card" aria-labelledby="m-catman-h">
-          <div class="m-row m-pad12">
-            <h2 id="m-catman-h" class="m-h2">
+        <section class="panel" aria-labelledby="m-catman-h">
+          <div class="row">
+            <h2 id="m-catman-h">
               使っているカテゴリ（{active.length}）
             </h2>
             <button type="button" class="btn btn-primary" disabled={busy} onClick={onNew}>
               追加
             </button>
           </div>
-          <ul class="m-catman-list">
+          <ul class="menu">
             {active.map((c, i) => (
               <CatRow
                 key={c.id}
@@ -158,20 +158,20 @@ export function CategoriesView({
         </section>
       )}
       {cats && archived.length > 0 && (
-        <section class="m-card">
-          <button type="button" class="m-catman-fold" aria-expanded={archivedOpen} aria-controls="m-catman-archived" onClick={() => onArchivedOpen(!archivedOpen)}>
+        <section class="panel">
+          <button type="button" class="link" aria-expanded={archivedOpen} aria-controls="m-catman-archived" onClick={() => onArchivedOpen(!archivedOpen)}>
             アーカイブ済み（{archived.length}）
           </button>
           {archivedOpen && (
-            <ul class="m-catman-list" id="m-catman-archived">
+            <ul class="menu" id="m-catman-archived">
               {archived.map((c) => (
-                <li key={c.id} class="m-catman-row">
-                  <span class="m-catman-name">
+                <li key={c.id} class="catman-row">
+                  <span class="catman-name">
                     <Dot cls={categoryColor(cats, c.id)} />
                     <b>{c.label}</b>
-                    {c.builtin && <span class="m-badge m-catman-std">標準</span>}
+                    {c.builtin && <span class="sub">標準</span>}
                   </span>
-                  <span class="m-catman-acts">
+                  <span class="catman-acts">
                     <button type="button" class="btn" disabled={busy} onClick={() => onUnarchive(c.id)}>
                       戻す
                     </button>
@@ -182,7 +182,7 @@ export function CategoriesView({
           )}
         </section>
       )}
-      <p class="m-sub13 m-pad12">アーカイブしたカテゴリは新しく付けられなくなります。付いている明細・集計はそのままです。</p>
+      <p class="sub">アーカイブしたカテゴリは新しく付けられなくなります。付いている明細・集計はそのままです。</p>
       {edit && (
         <Sheet id="m-catman-edit" title={editTitle(edit, cats)} onClose={onCancel}>
           <CategoryForm

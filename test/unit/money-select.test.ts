@@ -17,7 +17,6 @@ import {
   emptySelection,
   escAction,
   FILTERED_MAX_PAGES,
-  ignoreKey,
   keepVisible,
   LONG_PRESS_MS,
   longPress,
@@ -31,6 +30,7 @@ import {
   TOO_MANY_TEXT,
   type Selection,
 } from '../../pwa/src/money/selection.ts';
+import { isTyping, keyAction } from '../../pwa/src/ui/keys.ts';
 import { lines, pretty, renderHtml, startSsr } from './pwa-ssr-helpers.ts';
 
 process.env.TZ = 'Asia/Tokyo';
@@ -93,7 +93,7 @@ describe('選択の純関数（selection.ts）', () => {
     assert.deepEqual(ids(rangeSel(sel(['X'], 'X'), 'Z', ['X', 'M', 'Z', 'A'])), ['M', 'X', 'Z']);
   });
 
-  test('範囲: anchor が無い・見えていなければ 1 件の切り替え', () => {
+  test('範囲: anchor が無い・見えていなければ 1件の切り替え', () => {
     const none = rangeSel(emptySelection(), 'C', ORDER);
     assert.deepEqual(ids(none), ['C']);
     assert.equal(none.anchor, 'C');
@@ -134,28 +134,31 @@ describe('選択の純関数（selection.ts）', () => {
     assert.equal(keepVisible(same, ORDER), same);
   });
 
-  test('長押しは主のポインタの主ボタンだけ。Esc は IME の変換中・入力欄では拾わない（チェックは拾う）', () => {
+  test('長押しは主のポインタの主ボタンだけ', () => {
     assert.equal(pressStarts({ isPrimary: true, button: 0 }), true);
     assert.equal(pressStarts({ isPrimary: false, button: 0 }), false, '2 本目の指');
     assert.equal(pressStarts({ isPrimary: true, button: 2 }), false, '右クリック');
-    assert.equal(ignoreKey({ isComposing: true, target: null }), true);
-    assert.equal(ignoreKey({ isComposing: false, target: { tagName: 'INPUT', type: 'search' } }), true);
-    assert.equal(ignoreKey({ isComposing: false, target: { tagName: 'TEXTAREA' } }), true);
-    assert.equal(ignoreKey({ isComposing: false, target: { tagName: 'SELECT' } }), true);
-    assert.equal(ignoreKey({ isComposing: false, target: { tagName: 'INPUT', type: 'checkbox' } }), false);
-    assert.equal(ignoreKey({ isComposing: false, target: { tagName: 'BUTTON' } }), false);
-    assert.equal(ignoreKey({ isComposing: false, target: null }), false);
   });
 
-  test('Esc: カテゴリの一覧 → 選択の解除。シートを開いている間はシートに任せる', () => {
-    assert.equal(escAction({ key: 'Escape', sheetOpen: false, pickerOpen: true, selecting: true }), 'picker');
-    assert.equal(escAction({ key: 'Escape', sheetOpen: false, pickerOpen: false, selecting: true }), 'clear');
-    assert.equal(escAction({ key: 'Escape', sheetOpen: false, pickerOpen: false, selecting: false }), null);
-    assert.equal(escAction({ key: 'Escape', sheetOpen: true, pickerOpen: false, selecting: true }), null);
-    assert.equal(escAction({ key: 'Enter', sheetOpen: false, pickerOpen: false, selecting: true }), null);
+  test('PC のキー: 入力・選択の欄では J/K を拾わない（チェックやボタンでは拾う）。大文字も同じ。長押し・変換中・修飾キーは無視', () => {
+    const key = (k: string, over: object = {}, typing = false, row = false) => keyAction({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, repeat: false, isComposing: false, ...over }, typing, row);
+    assert.deepEqual([key('j'), key('J'), key('k'), key('K')], [1, 1, -1, -1]);
+    assert.equal(key('j', {}, true), undefined, '入力中');
+    assert.deepEqual([key('Enter', {}, false, true), key('Enter')], ['edit', undefined], 'Enter は行の上だけ');
+    assert.deepEqual([key('Enter', { metaKey: true }, true), key('Enter', { ctrlKey: true }, true)], ['submit', 'submit'], '保存は入力中でも効く');
+    assert.equal(key('Escape', {}, true), 'close');
+    for (const over of [{ repeat: true }, { isComposing: true }, { altKey: true }]) assert.equal(key('j', over), undefined);
+    const el = (tag: string, type = '') => ({ isContentEditable: false, matches: () => ['textarea', 'select'].includes(tag) || (tag === 'input' && !['radio', 'checkbox'].includes(type)) }) as unknown as HTMLElement;
+    assert.deepEqual([el('input', 'search'), el('input', 'date'), el('select'), el('textarea'), el('input', 'checkbox'), el('button'), null].map(isTyping), [true, true, true, true, false, false, false]);
   });
 
-  test('長押し: 500ms で発火し、その後の click を 1 回だけ捨てる。動いた・離した・取り消しでは発火しない', () => {
+  test('Esc: カテゴリの一覧 → 編集欄 → 一括の選択 の順に 1 つずつ閉じる', () => {
+    const esc = (sheetOpen: boolean, pickerOpen: boolean, selecting: boolean, key = 'Escape') => escAction({ key, sheetOpen, pickerOpen, selecting });
+    assert.deepEqual([esc(true, true, true), esc(true, false, true), esc(false, false, true), esc(false, false, false)], ['picker', 'edit', 'clear', null]);
+    assert.equal(esc(true, true, true, 'Enter'), null);
+  });
+
+  test('長押し: 500ms で発火し、その後の click を 1回だけ捨てる。動いた・離した・取り消しでは発火しない', () => {
     let pending: { fn: () => void; ms: number } | null = null;
     const timers = { set: (fn: () => void, ms: number) => (pending = { fn, ms }), clear: () => (pending = null) };
     const fired: string[] = [];
@@ -166,7 +169,7 @@ describe('選択の純関数（selection.ts）', () => {
     pending!.fn();
     assert.deepEqual(fired, ['A']);
     assert.equal(p.consumeClick(), true);
-    assert.equal(p.consumeClick(), false, '捨てるのは 1 回だけ');
+    assert.equal(p.consumeClick(), false, '捨てるのは1回だけ');
     p.down('B', 0, 0);
     p.move(0, 12); // スクロール
     assert.equal(pending, null);
@@ -177,7 +180,7 @@ describe('選択の純関数（selection.ts）', () => {
     assert.equal(p.consumeClick(), false, '発火していなければ click は通す');
   });
 
-  test('絞り込み結果をすべて選択: next_cursor をたどって集める。500 件を超えたら選ばない。失敗はそのまま返す', async () => {
+  test('絞り込み結果をすべて選択: next_cursor をたどって集める。500件を超えたら選ばない。失敗はそのまま返す', async () => {
     const pages = (n: number, size: number) => {
       const calls: (string | null)[] = [];
       const page = async (cursor: string | null) => {
@@ -195,11 +198,11 @@ describe('選択の純関数（selection.ts）', () => {
     assert.equal(r.kind === 'ok' && r.ids.length, 250);
     assert.deepEqual(a.calls, [null, '1', '2']);
     const exact = pages(BULK_MAX, 100);
-    assert.equal((await collectFiltered(exact.page)).kind, 'ok', 'ちょうど 500 件は選べる');
+    assert.equal((await collectFiltered(exact.page)).kind, 'ok', 'ちょうど 500件は選べる');
     const over = pages(BULK_MAX + 1, 100);
     assert.deepEqual(await collectFiltered(over.page), { kind: 'too_many' });
     assert.equal(over.calls.length, 6, '超えた所で止める');
-    assert.equal(TOO_MANY_TEXT, '500 件までです。絞り込んでください。');
+    assert.equal(TOO_MANY_TEXT, '500件までです。絞り込んでください。');
     const fail = await collectFiltered(async () => ({ ok: false as const, status: 0, body: null }));
     assert.deepEqual(fail, { kind: 'error', status: 0, body: null });
   });
@@ -221,20 +224,20 @@ describe('選択の純関数（selection.ts）', () => {
       return { ok: true as const, data: { items: [txn({ id: `S${calls}` })], next_cursor: 'C1' } };
     });
     assert.deepEqual(stuck, { kind: 'error', status: 400, body: { error: 'invalid_cursor' } });
-    assert.equal(calls, 2, '同じ cursor が 2 回目に返った所で止める');
+    assert.equal(calls, 2, '同じ cursor が 2回目に返った所で止める');
   });
 
-  test('一括の本文・結果の文（作ったルールだけ「削除」）・取り消しの結果と 409 の文', () => {
+  test('一括の本文・結果の文（作ったルールだけ「削除」）・取り消しの結果と 409の文', () => {
     assert.deepEqual(bulkBody(new Set(['A', 'B']), { tag: 'business' }), { ids: ['A', 'B'], tag: 'business' });
     assert.deepEqual(bulkBody(['A'], { category: null }), { ids: ['A'], category: null });
     const rule = (id: string, action: 'created' | 'hit' | 'superseded') => ({ rule: { id }, action });
     const n = bulkNotice({ batch_id: 'B1', changed: 12, unchanged: 3, learned_rules: [rule('R1', 'created'), rule('R2', 'hit'), rule('R3', 'superseded')], effective: [] });
-    assert.deepEqual(n, { text: '12 件を変えました（3 件は変わらず）', undo: 'B1', rules: ['R1'], rulesText: 'ルールを 1 件作りました' });
-    assert.equal(bulkNotice({ batch_id: 'B2', changed: 5, unchanged: 0, learned_rules: [], effective: [] }).text, '5 件を変えました');
-    assert.deepEqual(bulkNotice({ batch_id: null, changed: 0, unchanged: 4, learned_rules: [], effective: [] }), { text: '変わった明細はありません（4 件は変わらず）', undo: null, rules: [], rulesText: '' });
-    assert.equal(revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }).text, '10 件を元に戻しました（2 件は後から変更済みのため戻せません）');
+    assert.deepEqual(n, { text: '12件を変えました（3件は変わらず）', undo: 'B1', rules: ['R1'], rulesText: 'ルールを1件作りました。' });
+    assert.equal(bulkNotice({ batch_id: 'B2', changed: 5, unchanged: 0, learned_rules: [], effective: [] }).text, '5件を変えました');
+    assert.deepEqual(bulkNotice({ batch_id: null, changed: 0, unchanged: 4, learned_rules: [], effective: [] }), { text: '変わった明細はありません（4件は変わらず）', undo: null, rules: [], rulesText: '' });
+    assert.equal(revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }).text, '10件を元に戻しました（2件は後から変更済みのため戻せません）');
     const rv = revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 3, skipped: 0, learned_rule_ids: ['R1'] });
-    assert.deepEqual(rv, { text: '3 件を元に戻しました', undo: null, rules: ['R1'], rulesText: 'この一括で作ったルール 1 件は残っています' });
+    assert.deepEqual(rv, { text: '3件を元に戻しました', undo: null, rules: ['R1'], rulesText: 'この一括で作ったルール 1件は残っています' });
     assert.equal(revertFailText(409, { error: 'nothing_to_revert' }), 'すべて後から変更済みのため戻せません');
     assert.equal(revertFailText(409, { error: 'already_reverted' }), 'もう戻してあります');
     assert.equal(revertFailText(404, { error: 'not_found' }), null);
@@ -275,14 +278,14 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     txn({ id: 'T3', amount: 10000, description: 'テスト Pay チャージ', excluded: true, transfer_kind: 'charge', tag: 'private', category: null }),
   ];
   const f = { period: 'this', accountId: '', tag: '', category: '', q: '' };
-  const listProps = { items: rows, f, today: TODAY, more: true, cats, busyIds: [], hint: false, onHint: noop, onOpen: noop, onToggle: noop, onCheck: noop };
-  const amounts = ['−1,300', '−2,000', '+300,000', '10,000'];
-  const BUTTONS = ['事業', '私用', '未設定', 'カテゴリ ▾', '選択を外す'];
+  const listProps = { items: rows, f, today: TODAY, more: true, cats, onOpen: noop, onCheck: noop };
+  const amounts = ['−1,300', '−2,000', '+300,000', '−10,000'];
+  const BUTTONS = ['事業', '私用', '未設定に戻す', 'カテゴリ', '選択を外す'];
   // ボタンの文言（中の色の点・アイコンのタグは落とす）。
   const buttonTexts = (s: string) => [...s.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map((m) => m[1]!.replace(/<[^>]*>/g, '').trim());
 
   test('一覧: 通常（モード外のスマホは今までと同じ）・スマホの選択モード・PC（行頭に常にチェック）。同じ金額', async (t) => {
-    const m = await load('/src/money/Txns.tsx');
+    const m = await load('/src/money/TxnList.tsx');
     const before = html(m.TxnList!, listProps);
     const phone = html(m.TxnList!, { ...listProps, sel: { wide: false, selecting: false, ids: new Set() } });
     assert.equal(phone, before, 'モードに入らなければスマホの一覧の DOM は変えない');
@@ -290,12 +293,10 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     const pc = html(m.TxnList!, { ...listProps, sel: { wide: true, selecting: false, ids: new Set() } });
     const pcSel = html(m.TxnList!, { ...listProps, sel: { wide: true, selecting: true, ids: new Set(['T1', 'T2']) } });
     for (const out of [phone, phoneSel, pc, pcSel]) for (const a of amounts) assert.ok(out.includes(`>${a}<`), `金額 ${a}`);
-    assert.doesNotMatch(phone, /m-check/);
-    assert.equal((phoneSel.match(/class="m-check"/g) ?? []).length, 4, 'モード中は各行の左にチェック');
-    assert.doesNotMatch(phoneSel, /m-tagbtn|m-tagspace/, 'モード中は右端のタグのトグルを隠す');
-    assert.match(phoneSel, /m-txn m-txn-sel m-txn-on"><span class="m-checkwrap"><input type="checkbox" class="m-check" checked aria-label="選ぶ: テスト通信 ご利用料金">/);
-    assert.equal((pc.match(/class="m-check"/g) ?? []).length, 4, 'PC は行頭に常にチェック');
-    assert.match(pc, /m-tagbtn/, 'PC は右端のタグも残す');
+    assert.doesNotMatch(phone, /type="checkbox"/);
+    assert.equal((phoneSel.match(/type="checkbox"/g) ?? []).length, 4, 'モード中は各行の左にチェック');
+    assert.match(phoneSel, /class="txn txn-on"><span class="check"><input type="checkbox" checked aria-label="選ぶ: テスト通信 ご利用料金">/);
+    assert.equal((pc.match(/type="checkbox"/g) ?? []).length, 4, 'PC は行頭に常にチェック');
     assert.equal((pcSel.match(/ checked /g) ?? []).length, 2);
     t.assert.snapshot(lines([phoneSel, pc, pcSel].join('\n')));
   });
@@ -307,16 +308,16 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     const pc0 = html(m.SelectBand!, { wide: true, count: 0, allChecked: false, onAll: noop, onDone: noop });
     const pcAll = html(m.SelectBand!, { wide: true, count: 4, allChecked: true, onAll: noop, onDone: noop });
     for (const out of [phone, pc]) {
-      assert.match(out, /12 件選択中/);
+      assert.match(out, /12件選択中/);
       assert.match(out, /すべて選択/);
       assert.ok(buttonTexts(out).includes('完了'));
     }
-    assert.match(phone, /^<header class="m-head m-head-flat m-selhead">/);
+    assert.match(phone, /^<header class="head head-root">/);
     assert.doesNotMatch(pc0, /完了|件選択中/);
-    assert.match(pcAll, /class="m-check" checked aria-label="すべて選択（見えている行）"/);
+    assert.match(pcAll, /type="checkbox" checked aria-label="すべて選択（見えている行）"/);
     const tools = html(m.SelectTools!, { filtered: '50+', busy: false, notice: TOO_MANY_TEXT, undoLast: true, onFiltered: noop, onUndoLast: noop });
-    assert.deepEqual(buttonTexts(tools), ['絞り込み結果をすべて選択（50+ 件）', '直前の一括を元に戻す']);
-    assert.match(tools, /500 件までです。絞り込んでください。/);
+    assert.deepEqual(buttonTexts(tools), ['絞り込み結果をすべて選択（50+件）', '直前の一括を元に戻す']);
+    assert.match(tools, /500件までです。絞り込んでください。/);
     const busy = html(m.SelectTools!, { filtered: '50+', busy: true, notice: '', undoLast: false, onFiltered: noop, onUndoLast: noop });
     assert.match(busy, /<button type="button" class="btn" disabled>絞り込み結果をすべて選択/);
     t.assert.snapshot(lines([phone, pc, pc0, pcAll, tools, busy].join('\n')));
@@ -324,25 +325,20 @@ describe('SSR スナップショット（選択モード・一括）', () => {
 
   test('操作の帯・カテゴリの一覧（スマホはシート、PC はポップオーバー）: 同じボタン', async (t) => {
     const m = await load('/src/money/BulkBar.tsx');
-    const bar = (wide: boolean, busy = false) => html(m.BulkBar!, { wide, count: 12, busy, picker: false, onTag: noop, onPicker: noop, onClear: noop });
-    const phone = bar(false);
-    const pc = bar(true);
-    assert.deepEqual(buttonTexts(phone), BUTTONS);
-    assert.deepEqual(buttonTexts(pc), BUTTONS);
-    for (const out of [phone, pc]) assert.match(out, /<span class="m-bulk-count">12 件<\/span>/);
-    assert.match(phone, /^<div class="m-bulkbar" role="toolbar"/);
-    assert.match(pc, /^<div class="m-bulkbar m-bulkbar-wide" role="toolbar"/);
-    assert.equal((bar(false, true).match(/ disabled>/g) ?? []).length, 5, '送っている間は押せない');
+    const bar = (busy = false) => html(m.BulkBar!, { count: 12, busy, picker: false, onTag: noop, onPicker: noop, onClear: noop });
+    assert.deepEqual(buttonTexts(bar()), BUTTONS);
+    assert.match(bar(), /^<div class="bulkbar" role="toolbar"[^>]*><b class="bulk-count">12件</);
+    assert.equal((bar(true).match(/ disabled>/g) ?? []).length, 5, '送っている間は押せない');
     const pick = (wide: boolean) => html(m.CategoryPicker!, { wide, count: 12, cats, onPick: noop, onClose: noop });
     const sheet = pick(false);
     const pop = pick(true);
     const CATS = ['食費', '日用品', '通信', '未分類'];
-    assert.deepEqual(buttonTexts(sheet).filter((x) => x !== ''), CATS, 'シートは閉じる（アイコン）とカテゴリ + 未分類');
+    assert.deepEqual(buttonTexts(sheet), CATS);
     assert.deepEqual(buttonTexts(pop), CATS);
-    assert.match(sheet, /class="m-scrim"[\s\S]*class="m-sheet" role="dialog" aria-modal="true"[\s\S]*カテゴリを変える（12 件）/);
-    assert.match(pop, /class="m-pop" role="dialog" aria-label="カテゴリを変える（12 件）"/);
+    assert.match(sheet, /class="sheet" role="dialog"><h2>カテゴリを変える（12件）/);
+    assert.match(pop, /class="pop" role="dialog" aria-label="カテゴリを変える（12件）"/);
     assert.doesNotMatch(pop + sheet, /カテゴリを追加/);
-    t.assert.snapshot(lines([phone, pc, sheet, pop].join('\n')));
+    t.assert.snapshot(lines([bar(), sheet, pop].join('\n')));
   });
 
   test('カテゴリの一覧の「カテゴリを追加…」と名前・色の入力（wide=false / true）。同じ項目・同じボタン。アーカイブ済みは出さない', async (t) => {
@@ -354,44 +350,40 @@ describe('SSR スナップショット（選択モード・一括）', () => {
     for (const out of [list(false), list(true)]) {
       assert.deepEqual(buttonTexts(out).filter((x) => x !== ''), LIST);
       assert.doesNotMatch(out, /昔の/);
-      assert.match(out, /<button type="button"><span class="m-dot k-0" aria-hidden="true"><\/span>食費<\/button>/);
-      assert.match(out, /<button type="button" class="m-catnew">カテゴリを追加…<\/button>/);
+      assert.match(out, /<button type="button"><span class="dot k-0" aria-hidden="true"><\/span>食費<\/button>/);
+      assert.match(out, /<button type="button">カテゴリを追加…<\/button>/);
     }
     const draft = { label: 'ペット', color: 5, error: '同じ名前のカテゴリがあります。' };
     const form = (wide: boolean) => html(m.CategoryPicker!, { ...base, wide, create: draft });
     const sheet = form(false);
     const pop = form(true);
-    const FORM = [...Array.from({ length: 12 }, () => ''), 'やめる', '作って 12 件に付ける'];
+    const FORM = [...Array.from({ length: 12 }, () => ''), 'やめる', '作って12件に付ける'];
     assert.deepEqual(buttonTexts(pop), FORM);
-    assert.deepEqual(buttonTexts(sheet), ['', ...FORM], 'シートは閉じる（アイコン）が先');
+    assert.deepEqual(buttonTexts(sheet), FORM);
     for (const out of [sheet, pop]) {
-      assert.match(out, /<input id="m-catpick-new-label" class="m-field" maxLength="20" placeholder="例: ペット" value="ペット">/);
+      assert.match(out, /<input id="m-catpick-new-label" class="field" maxLength="20" placeholder="例: ペット" value="ペット">/);
       assert.equal((out.match(/aria-pressed="true"/g) ?? []).length, 1);
       assert.match(out, /class="k-5" aria-label="色 6" aria-pressed="true"/);
       assert.match(out, /role="alert">同じ名前のカテゴリがあります。</);
-      assert.doesNotMatch(out, /m-catgrid/);
     }
-    assert.match(sheet, /class="m-sheet" role="dialog" aria-modal="true"[\s\S]*<h2 id="m-catpick-title">新しいカテゴリ<\/h2>/);
-    assert.match(pop, /class="m-pop" role="dialog" aria-label="新しいカテゴリ"/);
+    assert.match(sheet, /class="sheet" role="dialog"><h2>新しいカテゴリ<\/h2>/);
+    assert.match(pop, /class="pop" role="dialog" aria-label="新しいカテゴリ"/);
     t.assert.snapshot(lines([list(false), list(true), sheet, pop].join('\n')));
   });
 
   test('結果の帯: 「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・削除」。同じ文と同じボタン', async (t) => {
     const m = await load('/src/money/BulkBar.tsx');
     const n = bulkNotice({ batch_id: 'B1', changed: 12, unchanged: 3, learned_rules: [{ rule: { id: 'R1' }, action: 'created' }], effective: [] });
-    const band = (wide: boolean, notice = n) => html(m.BulkNoticeBand!, { wide, notice, busy: false, onUndo: noop, onDeleteRules: noop });
-    const phone = band(false);
-    const pc = band(true);
-    for (const out of [phone, pc]) {
-      assert.match(out, /12 件を変えました（3 件は変わらず）/);
-      assert.match(out, /ルールを 1 件作りました/);
-      assert.deepEqual(buttonTexts(out), ['元に戻す', '削除']);
-    }
-    const rv = band(false, revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }));
+    const band = (notice = n) => html(m.BulkNoticeBand!, { notice, busy: false, onUndo: noop, onDeleteRules: noop });
+    const out = band();
+    assert.match(out, /12件を変えました（3件は変わらず）/);
+    assert.match(out, /ルールを1件作りました/);
+    assert.deepEqual(buttonTexts(out), ['元に戻す', 'ルールを削除']);
+    const rv = band(revertNotice({ batch_id: 'B1', revert_batch_id: 'B9', reverted: 10, skipped: 2, learned_rule_ids: [] }));
     assert.deepEqual(buttonTexts(rv), [], '戻した後は「元に戻す」を出さない');
-    assert.match(rv, /10 件を元に戻しました（2 件は後から変更済みのため戻せません）/);
-    const none = band(true, bulkNotice({ batch_id: null, changed: 0, unchanged: 4, learned_rules: [], effective: [] }));
+    assert.match(rv, /10件を元に戻しました（2件は後から変更済みのため戻せません）/);
+    const none = band(bulkNotice({ batch_id: null, changed: 0, unchanged: 4, learned_rules: [], effective: [] }));
     assert.deepEqual(buttonTexts(none), []);
-    t.assert.snapshot(lines([phone, pc, rv, none].join('\n')));
+    t.assert.snapshot(lines([out, rv, none].join('\n')));
   });
 });

@@ -11,13 +11,15 @@ import type { Entry, Router } from '../nav/router.ts';
 import { TITLES, type MoneyView, type View } from '../nav/route.ts';
 import { ScreenHead } from '../ui/Head.tsx';
 import { reloadPage } from '../ui/stash.ts';
+import { setWarnings } from '../ui/notices.ts';
 import type { Account, Categories, LoadState } from './model.ts';
+import { needsSettlement } from './settlement.ts';
 
 // 別チャンクの画面を読んでいる間・読めなかったときの表示。label は画面の名前。
 export function Pending({ label, failed, onReload }: { label: string; failed: boolean; onReload?: () => void }) {
-  if (!failed) return <p class="m-empty">読み込み中…</p>;
+  if (!failed) return <p class="empty">読み込み中…</p>;
   return (
-    <div class="m-empty" role="alert">
+    <div class="empty" role="alert">
       <p>{label}の画面を読み込めませんでした。再読み込みしてください。</p>
       <button type="button" class="btn" onClick={onReload}>
         再読み込み
@@ -91,6 +93,19 @@ export function Money({ today, entry, router }: { today: string; entry: Entry & 
     void loadCats();
   }, [loadCats]);
 
+  // 引落元が未設定のカードは、利用と引落を二重に数える。口座を読めたときだけ、上の警告帯を差し替える。
+  useEffect(() => {
+    if (accountsState !== 'ok') return;
+    setWarnings(
+      accounts.filter(needsSettlement).map((a) => ({
+        id: `card-${a.id}`,
+        text: `${a.name}の引落元が未設定のため、利用と引落を二重に数えています。`,
+        action: { label: '引落元を設定', onClick: () => go('accounts', { account: a.id }) },
+      })),
+      'money',
+    );
+  }, [accounts, accountsState]);
+
   // 開いたとき（直リンクならどの画面でも）と、ホームに戻るたびに読む。
   const homeKey = view === 'home' ? key : 0;
   useEffect(() => {
@@ -99,8 +114,8 @@ export function Money({ today, entry, router }: { today: string; entry: Entry & 
 
   const open = (v: View) => () => go(v);
   return (
-    <section class="m">
-      {view === 'home' && <Home key={key} today={today} accounts={accounts} accountsState={accountsState} cats={cats} go={go} />}
+    <>
+      {view === 'home' && <Home key={key} today={today} accounts={accounts} accountsState={accountsState} go={go} />}
       {view === 'txns' && (
         <Txns
           key="txns"
@@ -112,6 +127,11 @@ export function Money({ today, entry, router }: { today: string; entry: Entry & 
           onFilter={(filter) => go('txns', { filter })}
           onOpen={(x, next) => (next ? router.replace : go)('txns', intent, x)}
           onClose={(gone) => (gone ? router.replace('txns', intent) : back())}
+          onReturn={(filter, x) => {
+            // 別の明細を開いているときは置き換える（閉じたときに、その明細へ戻らない）
+            const at = router.current();
+            (at.view === 'txns' && at.id ? router.replace : router.go)('txns', { filter }, x);
+          }}
           hold={router.hold}
           onBack={entry.fromLink ? back : undefined}
           onCapture={open('capture')}
@@ -128,6 +148,6 @@ export function Money({ today, entry, router }: { today: string; entry: Entry & 
       {view === 'accounts' && <Accounts key={key} today={today} accounts={accounts} accountsState={accountsState} focus={intent.account} onChanged={loadAccounts} onReturn={open('accounts')} onBack={back} />}
       {view === 'tax' && <Tax key={key} today={today} accounts={accounts} onReturn={open('tax')} onBack={back} onSim={open('tax_sim')} />}
       {view === 'tax_sim' && <TaxSim key={key} today={today} onBack={back} />}
-    </section>
+    </>
   );
 }

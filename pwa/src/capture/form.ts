@@ -21,8 +21,8 @@ export const KINDS: { value: Kind; label: string }[] = [
 
 // src/ingest/validate.ts の SIZE_PRESETS と同じキー。
 export const SIZE_PRESETS: { value: string; label: string }[] = [
-  { value: 'receipt58', label: 'レシート 58mm' },
-  { value: 'receipt80', label: 'レシート 80mm' },
+  { value: 'receipt58', label: 'レシート58mm' },
+  { value: 'receipt80', label: 'レシート80mm' },
   { value: 'a5', label: 'A5' },
   { value: 'b5', label: 'B5' },
   { value: 'a4', label: 'A4' },

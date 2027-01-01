@@ -45,7 +45,7 @@ export function SentList({ reloadKey }: { reloadKey: number }) {
           <dt>ユーザー</dt>
           <dd>{status.user ?? '-'}</dd>
           <dt>取り込み済み</dt>
-          <dd>{status.documents.total} 件</dd>
+          <dd>{status.documents.total}件</dd>
           <dt>処理待ち / 処理中 / 失敗</dt>
           <dd>
             {status.jobs.queued} / {status.jobs.running} / {status.jobs.failed}
@@ -67,7 +67,7 @@ export function SentDocs({ docs }: { docs: Doc[] }) {
         {docs.map((d) => (
           <li class="item" key={d.id}>
             <DocLines d={d}>
-              <span class={d.status === 'needs_attention' ? 'badge badge-warn' : 'sub nowrap'}>{statusLabel(d.status)}</span>
+              <span class={d.status === 'needs_attention' ? 'badge' : 'sub nowrap'}>{statusLabel(d.status)}</span>
             </DocLines>
             <p class="sub">
               {kindText(d.kind)}・<span class="nowrap">期限 {d.deadline_on}</span>

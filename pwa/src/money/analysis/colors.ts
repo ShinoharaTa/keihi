@@ -3,7 +3,7 @@
 // 色は台帳の color（0〜11）→ style.css の k-0〜k-11。台帳に無い値・color の無い古いサーバー・未分類は k-none（グレー）。
 // 「その他」（other）の種の色は食費と同じ 0（0014_bank_categories.sql。CHECK は 0〜11 で灰色を持てない）。区別できるよう、other の 0 は灰色（k-other）で出す。
 // 台帳の値は変えないので、利用者が other に選んだ 1〜11 の色はそのまま出る。
-// 明細の TagSheet・一括の CategoryPicker（お金のチャンク）からも使う。
+// 明細の 編集欄・一括の CategoryPicker（お金のチャンク）からも使う。
 import type { Categories } from '../model.ts';
 
 export function categoryRank(cats: Categories | null, c: string | null): number {

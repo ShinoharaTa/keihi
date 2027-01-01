@@ -3,21 +3,21 @@ import type { ComponentChildren } from 'preact';
 import { Icon } from './Icons.tsx';
 import { Notices } from './Notices.tsx';
 
-type Props = { title: string; sub?: string; flat?: boolean; onBack?: () => void; children?: ComponentChildren };
+type Props = { title: string; sub?: string; onBack?: () => void; children?: ComponentChildren };
 
 // 描画だけ（hooks を使わない。SSR のテスト用に分けている）。
-export function HeadBar({ title, sub, flat, onBack, children }: Props) {
+export function HeadBar({ title, sub, onBack, children }: Props) {
   return (
-    <header class={`m-head${flat ? ' m-head-flat' : ''}${onBack ? '' : ' m-head-root'}`}>
+    <header class={`head${onBack ? '' : ' head-root'}`}>
       {onBack && (
-        <button type="button" class="m-icon" aria-label="戻る" onClick={onBack}>
+        <button type="button" class="icon-btn" aria-label="戻る" onClick={onBack}>
           <Icon name="back" size={22} />
         </button>
       )}
       {sub ? (
-        <div class="m-head-titles">
+        <div class="head-titles">
           <h1>{title}</h1>
-          <span class="m-sub">{sub}</span>
+          <span class="sub">{sub}</span>
         </div>
       ) : (
         <h1>{title}</h1>

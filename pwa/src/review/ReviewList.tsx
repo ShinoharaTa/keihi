@@ -8,7 +8,7 @@ import type { DecisionAction } from './catalog.ts';
 import { ACTION_LABELS, ATTENTION_URL, reasonText, remoteMessages, resolveMessage, resolveUrl, type AttentionAction, type AttentionItem } from './attention.ts';
 import { DocLines, type DocSummary } from '../list/DocLines.tsx';
 import { clearStash } from '../ui/stash.ts';
-import { reviewKeyAction } from './keys.ts';
+import { isTyping, keyAction } from '../ui/keys.ts';
 import { useWide } from '../money/useWide.ts';
 import { ReviewCard, reviewKey } from './ReviewCard.tsx';
 import { showToast } from '../ui/notices.ts';
@@ -129,8 +129,7 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
         e.preventDefault();
         return;
       }
-      const typing = el.isContentEditable || !!el.matches?.('textarea,select,input:not([type=radio],[type=checkbox])');
-      const action = reviewKeyAction(e, typing, !!row);
+      const action = keyAction(e, isTyping(el), !!row);
       if (!action) return;
       if (action === 'close') {
         if (openId) {
@@ -139,7 +138,7 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
         }
         return;
       }
-      if (action === 'approve') {
+      if (action === 'submit') {
         e.preventDefault();
         const button = document.querySelector<HTMLButtonElement>('.review-actions .btn-primary');
         if (button && !busy && !button.hasAttribute('aria-disabled')) button.click();
@@ -277,7 +276,7 @@ export function AttentionRows({ list, busy, onResolve }: { list: Loaded<Attentio
         <li class="item" key={d.document_id}>
           <div class="item-head">
             <span class="item-name">受領 {d.received_on}</span>
-            <span class="badge badge-warn">要対応</span>
+            <span class="badge">要対応</span>
           </div>
           <p class="sub">{reasonText(d.reason)}。</p>
           {remoteMessages(d).map((m, i) => (
@@ -316,7 +315,7 @@ export function ReviewRows({ list, selected, onOpen }: { selected?: string; list
         <li key={d.id}>
           <button type="button" class="item item-btn" data-review={d.id} aria-current={selected === d.id ? 'true' : undefined} onClick={() => onOpen(d.id)}>
             <DocLines d={d}>
-              <span class={isUrgent(d.days_left) ? 'badge badge-warn' : 'sub nowrap'}>{daysLeftText(d.days_left)}</span>
+              <span class={isUrgent(d.days_left) ? 'badge' : 'sub nowrap'}>{daysLeftText(d.days_left)}</span>
             </DocLines>
           </button>
         </li>

@@ -48,15 +48,6 @@ export function keepVisible(s: Selection, visible: readonly string[]): Selection
 // 長押しを計測するのは主のポインタの主ボタン（左クリック・指 1 本目）だけ。
 export const pressStarts = (e: { isPrimary: boolean; button: number }) => e.isPrimary && e.button === 0;
 
-// Esc を拾わない場面: IME の変換中、入力欄（input・textarea・select）にいるとき。行と上の帯のチェック（checkbox）は入力欄に数えない
-// （PC でチェックを入れた直後はそこにフォーカスがあり、Esc で外せないと困るため）。
-export const ignoreKey = (e: { isComposing: boolean; target: unknown }) => {
-  const el = typeof e.target === 'object' && e.target !== null ? (e.target as { tagName?: unknown; type?: unknown }) : null;
-  if (e.isComposing) return true;
-  if (el?.tagName === 'INPUT') return el.type !== 'checkbox';
-  return el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT';
-};
-
 // ---- 行の操作の決め方 ----
 
 // スマホ（wide=false）: モード外の押下は開く、長押しはモードに入ってその行を選ぶ。モード中の押下は切り替え、長押しは anchor からその行まで。
@@ -69,10 +60,11 @@ export function rowAction(x: { wide: boolean; selecting: boolean; via: 'tap' | '
   return x.selecting ? 'toggle' : 'open';
 }
 
-// Esc: カテゴリの一覧を開いていればそれを閉じ、無ければ選択を外す。タグ付けシートを開いている間はシートに任せる。
-export function escAction(x: { key: string; sheetOpen: boolean; pickerOpen: boolean; selecting: boolean }): 'picker' | 'clear' | null {
-  if (x.key !== 'Escape' || x.sheetOpen) return null;
+// Esc は手前から 1 つずつ: カテゴリの一覧 → 編集欄 → 選択（docs/DESIGN.md「PC のキー操作」）。
+export function escAction(x: { key: string; sheetOpen: boolean; pickerOpen: boolean; selecting: boolean }): 'picker' | 'edit' | 'clear' | null {
+  if (x.key !== 'Escape') return null;
   if (x.pickerOpen) return 'picker';
+  if (x.sheetOpen) return 'edit';
   return x.selecting ? 'clear' : null;
 }
 
@@ -149,7 +141,7 @@ export async function collectFiltered(
   return { kind: 'too_many' };
 }
 
-export const TOO_MANY_TEXT = `${BULK_MAX} 件までです。絞り込んでください。`;
+export const TOO_MANY_TEXT = `${BULK_MAX}件までです。絞り込んでください。`;
 
 // ---- 一括の結果（POST /api/bank_txns/bulk_tag・/revert。src/web/routes/tags.ts） ----
 
@@ -171,15 +163,15 @@ export type BulkNotice = { text: string; undo: string | null; rules: string[]; r
 
 export function bulkNotice(r: BulkTagResult): BulkNotice {
   const rules = r.learned_rules.filter((l) => l.action === 'created').map((l) => l.rule.id);
-  const text = r.changed === 0 ? `変わった明細はありません（${r.unchanged} 件は変わらず）` : `${r.changed} 件を変えました${r.unchanged > 0 ? `（${r.unchanged} 件は変わらず）` : ''}`;
-  return { text, undo: r.changed > 0 ? r.batch_id : null, rules, rulesText: rules.length > 0 ? `ルールを ${rules.length} 件作りました` : '' };
+  const text = r.changed === 0 ? `変わった明細はありません（${r.unchanged}件は変わらず）` : `${r.changed}件を変えました${r.unchanged > 0 ? `（${r.unchanged}件は変わらず）` : ''}`;
+  return { text, undo: r.changed > 0 ? r.batch_id : null, rules, rulesText: rules.length > 0 ? `ルールを${rules.length}件作りました。` : '' };
 }
 
 // 取り消しの結果。学習は取り消さないので、その一括で作ったルールが残っていれば「消す」を出す。
 export function revertNotice(r: RevertResult): BulkNotice {
-  const text = `${r.reverted} 件を元に戻しました${r.skipped > 0 ? `（${r.skipped} 件は後から変更済みのため戻せません）` : ''}`;
+  const text = `${r.reverted}件を元に戻しました${r.skipped > 0 ? `（${r.skipped}件は後から変更済みのため戻せません）` : ''}`;
   const rules = r.learned_rule_ids;
-  return { text, undo: null, rules, rulesText: rules.length > 0 ? `この一括で作ったルール ${rules.length} 件は残っています` : '' };
+  return { text, undo: null, rules, rulesText: rules.length > 0 ? `この一括で作ったルール ${rules.length}件は残っています` : '' };
 }
 
 // 取り消しの失敗（409 の理由）。

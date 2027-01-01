@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../api.ts';
 import { CatBar, SixMonthBars, StackBar } from './Charts.tsx';
 import { Icon } from '../ui/Icons.tsx';
+import { Totals } from './Totals.tsx';
 import {
   addMonth,
   categoryLabel,
@@ -41,17 +42,17 @@ export function MonthBar({ month, today, onSelect }: { month: string; today: str
   const next = addMonth(month, 1);
   const mn = (m: string) => Number(m.slice(5, 7));
   return (
-    <div class="m-monthbar">
-      <button type="button" class="m-icon" aria-label={`前の月（${mn(prev)} 月）`} onClick={() => onSelect(prev)}>
+    <div class="monthbar">
+      <button type="button" class="icon-btn" aria-label={`前の月（${mn(prev)}月）`} onClick={() => onSelect(prev)}>
         <Icon name="back" size={22} />
       </button>
-      <div class="m-monthbar-label">
+      <div class="monthbar-label">
         <b>
-          {month.slice(0, 4)} 年 {mn(month)} 月
+          {month.slice(0, 4)}年 {mn(month)}月
         </b>
-        <span class="m-sub">{month === cur ? '途中' : '締まった月'}</span>
+        <span class="sub">{month === cur ? '途中' : '締まった月'}</span>
       </div>
-      <button type="button" class="m-icon" aria-label={`次の月（${mn(next)} 月${next === cur ? '・途中' : ''}）`} disabled={month >= cur} onClick={() => onSelect(next)}>
+      <button type="button" class="icon-btn" aria-label={`次の月（${mn(next)}月${next === cur ? '・途中' : ''}）`} disabled={month >= cur} onClick={() => onSelect(next)}>
         <Icon name="next" size={22} />
       </button>
     </div>
@@ -78,7 +79,7 @@ export function MonthlyView({
   onAnalysis?: () => void;
 }) {
   const cur = months.find((m) => m.month === selected) ?? null;
-  if (!cur) return <p class="m-empty">この月の集計はありません。</p>;
+  if (!cur) return <p class="empty">この月の集計はありません。</p>;
   const mn = Number(selected.slice(5, 7));
   const all = categoryRows(months, selected);
   const rows = all.filter((r) => r.category !== null && r.expense > 0);
@@ -90,45 +91,34 @@ export function MonthlyView({
   const sorted = [...months].sort((a, b) => a.month.localeCompare(b.month));
   return (
     <>
-      <section class="m-tiles3" aria-label={`${mn} 月の合計`}>
-        <div class="m-tile3">
-          <span class="k-in">収入</span>
-          <b>{yen(cur.total.income)}</b>
-        </div>
-        <div class="m-tile3">
-          <span class="k-out">支出</span>
-          <b>{yen(cur.total.expense)}</b>
-        </div>
-        <div class="m-tile3">
-          <span>差額</span>
-          <b>{yen(cur.total.net)}</b>
-        </div>
+      <section class="panel" aria-label={`${mn}月の合計`}>
+        <Totals income={cur.total.income} expense={cur.total.expense} net={cur.total.net} />
       </section>
       {onAnalysis && (
-        <button type="button" class="m-link" onClick={onAnalysis}>
+        <button type="button" class="link" onClick={onAnalysis}>
           分析で見る
         </button>
       )}
 
-      <section class="m-card m-pad12 m-gap6" aria-labelledby="m-cat">
-        <div class="m-row">
-          <h2 id="m-cat" class="m-h2">
+      <section class="panel" aria-labelledby="m-cat">
+        <div class="row">
+          <h2 id="m-cat">
             カテゴリ別の支出
           </h2>
-          <span class="m-sub">押すと明細</span>
+          <span class="sub">押すと明細</span>
         </div>
-        <div class="m-legend" aria-hidden="true">
+        <div class="legend" aria-hidden="true">
           <span>
-            <span class="m-sw sw-out" />
-            {mn} 月
+            <span class="sw sw-out" />
+            {mn}月
           </span>
           <span>
-            <span class="m-sw sw-avg" />
-            {months.length} か月平均
+            <span class="sw sw-avg" />
+            {months.length}か月平均
           </span>
           <span>右端は平均との差</span>
         </div>
-        {rows.length === 0 && !none && <p class="m-sub13">この月の支出はありません。</p>}
+        {rows.length === 0 && !none && <p class="sub">この月の支出はありません。</p>}
         {rows.map((r) => {
           const strong = notableDiff(r);
           const label = categoryLabel(cats, r.category);
@@ -136,8 +126,8 @@ export function MonthlyView({
             <button
               type="button"
               key={r.category}
-              class="m-catrow"
-              aria-label={`${label} ${yen(r.expense)} 円、平均との差 ${signed(r.diff)} 円。明細を見る`}
+              class="catrow"
+              aria-label={`${label} ${yen(r.expense)}円、平均との差 ${signed(r.diff)}円。明細を見る`}
               onClick={() => open({ category: r.category! })}
             >
               <span class={strong ? 'strong' : ''}>{label}</span>
@@ -148,17 +138,17 @@ export function MonthlyView({
           );
         })}
         {(none || (uncat && uncat.n > 0)) && (
-          <button type="button" class="m-catrow m-catrow-uncat" onClick={() => open({ category: UNCATEGORIZED_QUERY })}>
+          <button type="button" class="catrow catrow-uncat" onClick={() => open({ category: UNCATEGORIZED_QUERY })}>
             <span>{categoryLabel(cats, null)}</span>
-            <span class="cta">{uncat && uncat.n > 0 ? `${countText(uncat)} 件を分類する` : '分類する'}</span>
+            <span class="cta">{uncat && uncat.n > 0 ? `${countText(uncat)}件を分類する` : '分類する'}</span>
             <span class="v">{yen(none?.expense ?? 0)}</span>
             <span class="d">―</span>
           </button>
         )}
       </section>
 
-      <section class="m-card m-pad12 m-gap8" aria-labelledby="m-tag">
-        <h2 id="m-tag" class="m-h2">
+      <section class="panel" aria-labelledby="m-tag">
+        <h2 id="m-tag">
           事業 / 私用
         </h2>
         <StackBar
@@ -168,13 +158,13 @@ export function MonthlyView({
             { cls: 'f-priv', pct: shares[1]!.pct },
             { cls: 'f-unset', pct: shares[2]!.pct },
           ]}
-          label={`支出 ${yen(shareTotal)} 円のうち ${shares.map((s) => `${TAG_LABELS[s.tag]} ${yen(s.expense)} 円`).join('、')}`}
+          label={`支出 ${yen(shareTotal)}円のうち${shares.map((s) => `${TAG_LABELS[s.tag]} ${yen(s.expense)}円`).join('、')}`}
         />
-        <dl class="m-dl3">
+        <dl class="dl3">
           {shares.map((s) => (
             <Fragment key={s.tag}>
               <dt>
-                <span class={`m-sw sw-${s.tag === 'business' ? 'biz' : s.tag === 'private' ? 'priv' : 'unset'}`} />
+                <span class={`sw sw-${s.tag === 'business' ? 'biz' : s.tag === 'private' ? 'priv' : 'unset'}`} />
                 {TAG_LABELS[s.tag]}
               </dt>
               <dd>{yen(s.expense)}</dd>
@@ -184,22 +174,22 @@ export function MonthlyView({
         </dl>
         {(shares[2]!.expense > 0 || (unset && unset.n > 0)) && (
           <button type="button" class="btn btn-start" onClick={() => open({ tag: 'unset' })}>
-            未設定{unset && unset.n > 0 ? `の ${countText(unset)} 件` : ''}をタグ付け
+            未設定{unset && unset.n > 0 ? `の${countText(unset)}件` : ''}をタグ付け
           </button>
         )}
       </section>
 
       {cur.excluded.length > 0 && (
-        <section class="m-card m-pad12 m-gap8" aria-labelledby="m-excl">
-          <h2 id="m-excl" class="m-h2">
+        <section class="panel" aria-labelledby="m-excl">
+          <h2 id="m-excl">
             集計に入れていないもの
           </h2>
-          <p class="m-sub13">口座どうしの移動は、二重に数えないよう収入にも支出にも入れていません。</p>
+          <p class="sub">口座どうしの移動は、二重に数えないよう収入にも支出にも入れていません。</p>
           {cur.excluded.map((r) => (
-            <div key={r.kind} class="m-exrow">
+            <div key={r.kind} class="row">
               <span>
                 {EX_LABELS[r.kind]}
-                <span class="m-sub13"> · {r.count} 件</span>
+                <span class="sub">・{r.count}件</span>
               </span>
               <span>{yen(Math.max(r.expense, r.income))}</span>
             </div>
@@ -207,24 +197,24 @@ export function MonthlyView({
         </section>
       )}
 
-      <section class="m-card m-pad12 m-gap6" aria-labelledby="m-six">
-        <div class="m-row">
-          <h2 id="m-six" class="m-h2">
-            {months.length} か月の収支
+      <section class="panel" aria-labelledby="m-six">
+        <div class="row">
+          <h2 id="m-six">
+            {months.length}か月の収支
           </h2>
-          <span class="m-legend" aria-hidden="true">
+          <span class="legend" aria-hidden="true">
             <span>
-              <span class="m-sw sw-in" />
+              <span class="sw sw-in" />
               収入
             </span>
             <span>
-              <span class="m-sw sw-out" />
+              <span class="sw sw-out" />
               支出
             </span>
           </span>
         </div>
         <SixMonthBars months={sorted.map((m) => ({ month: m.month, income: m.total.income, expense: m.total.expense }))} selected={selected} onSelect={onSelect} />
-        <p class="m-sub">棒を押すとその月に切り替わります。</p>
+        <p class="sub">棒を押すとその月に切り替わります。</p>
       </section>
     </>
   );
@@ -247,7 +237,7 @@ export function Monthly({ today, cats, initialMonth, onMonth, onBack, go }: { to
       const [m, c, t] = await Promise.all([
         getJson<{ months: MonthlySummary[] }>(monthlyRangeUrl(selected)),
         getJson<TxnPage>(`/api/bank_txns?${range}&category=${UNCATEGORIZED_QUERY}&limit=100`),
-        getJson<TxnPage>(`/api/bank_txns?${range}&tag=unset&limit=100`),
+        getJson<TxnPage>(`/api/bank_txns?${range}&tag=unset&excluded=0&limit=100`),
       ]);
       if (n !== seq.current) return; // 後から別の月を選んだ
       if (!m.ok) {
@@ -269,12 +259,12 @@ export function Monthly({ today, cats, initialMonth, onMonth, onBack, go }: { to
     <>
       <ScreenHead title="月次" onBack={onBack} />
       <MonthBar month={selected} today={today} onSelect={select} />
-      <div class="m-main">
-        {msg && <p class="m-msg">{msg}</p>}
+      <div class="screen">
+        {msg && <p class="msg">{msg}</p>}
         {data ? (
           <MonthlyView months={data.months} selected={selected} cats={cats} uncat={data.uncat} unset={data.unset} onSelect={select} onTxns={(filter) => go('txns', { filter })} onAnalysis={() => go('analysis', { month: selected })} />
         ) : (
-          !msg && <p class="m-empty">読み込み中…</p>
+          !msg && <p class="empty">読み込み中…</p>
         )}
       </div>
     </>

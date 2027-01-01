@@ -68,7 +68,7 @@ describe('履歴', () => {
     f.win.history.back();
     assert.deepEqual([r.current().view, f.url(), f.stack.length], ['capture', '/#/capture', 3]);
     f.forward();
-    assert.deepEqual(seen, ['capture', 'review', 'capture', 'review'], 'popstate と hashchange の両方が来ても 1 回だけ');
+    assert.deepEqual(seen, ['capture', 'review', 'capture', 'review'], 'popstate と hashchange の両方が来ても 1回だけ');
   });
   test('再読み込みしても同じ画面・同じ条件（URL に書かない検索文字列も）に戻り、そこから戻れる', () => {
     const f = fakeWin();
@@ -128,7 +128,7 @@ describe('履歴', () => {
     r.go('review', {}, 'A');
     assert.equal(b(), false, '同じ書類を開き直しても、前の操作の続きにはしない');
   });
-  test('詳細は 1 回の「戻る」で一覧へ。次の行は置き換え、一覧のスクロール位置を返す', () => {
+  test('詳細は1回の「戻る」で一覧へ。次の行は置き換え、一覧のスクロール位置を返す', () => {
     const f = fakeWin('#/review');
     const r = createRouter(f.win);
     f.win.scrollY = 480;
@@ -202,7 +202,7 @@ describe('通知と退避', () => {
     assert.equal(first?.id, 'freee');
     assert.equal(rest.length, 2);
   });
-  test('トーストは最新の 1 件を 10 秒', () => {
+  test('トーストは最新の 1件を10 秒', () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
       showToast('1');
@@ -220,7 +220,7 @@ describe('通知と退避', () => {
     keepStash('tax', { a: 1 }, noop);
     assert.equal(noticeState().toast?.text, LEFT_TEXT);
     assert.deepEqual(peekStash('tax'), { a: 1 });
-    assert.deepEqual(peekStash('tax'), { a: 1 }, '2 回目も読める');
+    assert.deepEqual(peekStash('tax'), { a: 1 }, '2回目も読める');
     clearStash('schedule:new');
     assert.ok(noticeState().toast, '別の対象の通知は消さない');
     clearStash('tax');
@@ -245,7 +245,7 @@ describe('通知と退避', () => {
     markUnsaved('capture', false);
     assert.equal(blocksLeave(), false);
   });
-  test('主ボタンの案内は不足を上から 1 つずつ', () => {
+  test('主ボタンの案内は不足を上から1つずつ', () => {
     const f = emptyFields('2026-12-18', 'pwa');
     const at = (x: object) => missingField({ ...f, ...x }, '2026-12-18')?.field ?? null;
     assert.deepEqual([at({}), at({ kind: 'scan' }), at({ kind: 'scan', sizePreset: 'a4' }), at({ kind: 'e_transaction', receivedOn: '2026-12-19' })], ['kind', 'size', null, 'received-on']);
@@ -263,7 +263,7 @@ describe('描画', () => {
     await vite.close();
   });
 
-  test('ナビは 1 つの定義で 5 項目。現在地と件数', async () => {
+  test('ナビは1つの定義で5 項目。現在地と件数', async () => {
     const out = await render('/src/nav/Nav.tsx', 'Nav', { tab: 'review', counts: { home: 2, review: 120, more: 0 }, onTab: noop });
     assert.deepEqual([...out.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['#/home', '#/txns', '#/capture', '#/review', '#/more']);
     assert.deepEqual([...out.matchAll(/<\/svg><\/span><span>([^<]+)</g)].map((m) => m[1]), ['ホーム', '明細', '撮影', '確認', 'その他']);
@@ -277,7 +277,7 @@ describe('描画', () => {
     assert.match(css, /@media \(min-width: 1160px\) \{\s*:root \{\s*--side: 208px;/);
     assert.equal((await load('/src/money/useWide.ts')).WIDE_QUERY, '(min-width: 900px)');
   });
-  test('確認の 4 区分: 件数つきのリンク。読めていない件数は 0 と言わない', async () => {
+  test('確認の 4 区分: 件数つきのリンク。読めていない件数は0 と言わない', async () => {
     const out = await render('/src/review/ReviewTabs.tsx', 'ReviewTabs', { view: 'queue', counts: { review: 7, attention: 0, queue: 2 }, onView: noop });
     assert.deepEqual([...out.matchAll(/href="([^"]+)"[^>]*><span>([^<]+)<\/span><span class="seg-count">([^<]+)</g)].map((m) => m.slice(1)), [
       ['#/review', '要確認', '7件'],
@@ -298,18 +298,31 @@ describe('描画', () => {
     const out = await render('/src/more/More.tsx', 'MoreView', props);
     const want = Object.values(PATHS).filter((p) => p.startsWith('/more/')).map((p) => `#${p}`);
     assert.deepEqual([...out.matchAll(/href="(#[^"]+)"/g)].map((m) => m[1]).sort(), want.sort());
-    assert.match(out, /<b>予定<\/b>[\s\S]*?<span class="badge badge-warn">2件<\/span>/);
+    assert.match(out, /<b>予定<\/b>[\s\S]*?<span class="badge badge-num">2件<\/span>/);
     assert.match(out, /href="\/api\/export\/mapping\.csv\?year=2026" download>CSV を書き出す/);
     assert.match(await render('/src/more/More.tsx', 'MoreView', { ...props, year: '' }), /href="\/api\/export\/mapping\.csv" download/);
     assert.equal((out.match(/<option value="\d{4}"/g) ?? []).length, 10);
   });
-  test('警告帯は最優先の 1 件と「ほかn件」。開くと残りも出す', async () => {
+  test('警告の出どころ（状態・お金）は別々に差し替わり、片方の更新でもう片方を消さない', async () => {
+    const n = (await load('/src/ui/notices.ts')) as unknown as { setWarnings: (w: object[], source?: string) => void; noticeState: () => { warnings: { id: string }[] } };
+    const shown = () => n.noticeState().warnings.map((w) => w.id).join();
+    n.setWarnings([{ id: 'S', text: '状態。' }]);
+    n.setWarnings([{ id: 'M', text: 'お金。' }], 'money');
+    assert.equal(shown(), 'S,M');
+    n.setWarnings([]);
+    assert.equal(shown(), 'M');
+    n.setWarnings([], 'money');
+    assert.equal(shown(), '');
+  });
+  test('警告帯は最優先の 1件と「ほかn件」。開くと残りも出す', async () => {
     const warnings = ['A', 'B', 'C'].map((id) => ({ id, text: `警告${id}。` }));
     const band = (open: boolean, ws = warnings) => render('/src/ui/Notices.tsx', 'WarningBand', { warnings: ws, open, onToggle: noop });
     assert.match(await band(false), /<p>警告A。<\/p><button[^>]*aria-expanded="false"[^>]*>ほか2件</);
     assert.doesNotMatch(await band(false), /警告B/);
-    assert.match(await band(true), /<li>警告B。<\/li><li>警告C。<\/li>/);
+    assert.match(await band(true), /<li><span>警告B。<\/span><\/li><li><span>警告C。<\/span><\/li>/);
     assert.doesNotMatch(await band(false, warnings.slice(0, 1)), /button/);
+    const act = { label: '引落元を設定', onClick: noop };
+    assert.match(await band(false, [{ ...warnings[0]!, action: act }] as never), />引落元を設定<\/button>/, '直し方のある警告はその場から開ける');
     assert.equal(await band(false, []), '');
   });
   test('選択は radio。選んだものだけ Tab で止まり、未選択なら先頭に止まる', async () => {

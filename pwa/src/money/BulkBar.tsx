@@ -2,14 +2,14 @@
 // スマホ（wide=false）と PC（wide=true）で出る数値・できる操作は同じで、並べ方だけ変える。
 // - SelectBand: 上の帯。スマホは画面のヘッダの代わりに「n 件選択中 ・ すべて選択 ・ 完了」。PC は一覧の上の行で、チェック（見えている行をすべて）・件数・完了。
 // - SelectTools: 一覧の上の小さな段。「絞り込み結果をすべて選択（n 件）」・その案内（500 件を超えた等）・「直前の一括を元に戻す」。
-// - BulkBar: 選択中に画面の下（下タブのすぐ上）に固定する操作の帯。「n 件」/ 事業・私用・未設定 /「カテゴリ ▾」/「選択を外す」。
-// - CategoryPicker: カテゴリ（台帳のうちアーカイブしていないもの + 未分類 + 最後に「新しく作る…」）。スマホはボトムシート、
-//   PC は「カテゴリ ▾」の上の小さなポップオーバー。「新しく作る…」を押すと同じ所が名前と色の入力（CategoryForm）に変わる。
+// - BulkBar: 選択中に画面の下（下タブのすぐ上）に固定する操作の帯。「n 件」/ 事業・私用・未設定 /「カテゴリ」/「選択を外す」。
+// - CategoryPicker: カテゴリ（台帳のうちアーカイブしていないもの + 未分類 + 最後に「カテゴリを追加…」）。スマホはボトムシート、
+//   PC は「カテゴリ」の上の小さなポップオーバー。「カテゴリを追加…」を押すと同じ所が名前と色の入力（CategoryForm）に変わる。
 // - BulkNoticeBand: 結果の帯。「n 件を変えました（m 件は変わらず）・元に戻す」「ルールを k 件作りました・消す」。
 import type { ComponentChildren } from 'preact';
 import { categoryColor } from './analysis/colors.ts';
 import { CategoryForm, Dot, type CategoryDraft } from './CategoryForm.tsx';
-import { Icon } from '../ui/Icons.tsx';
+import { Sheet } from '../ui/Sheet.tsx';
 import { assignable, CATEGORY_COLORS, categoryLabel, TAG_LABELS, TAG_ORDER, type Categories, type Tag } from './model.ts';
 import type { BulkNotice } from './selection.ts';
 
@@ -29,8 +29,8 @@ export function SelectBand({
 }) {
   if (!wide)
     return (
-      <header class="m-head m-head-flat m-selhead">
-        <h1 aria-live="polite">{count} 件選択中</h1>
+      <header class="head head-root">
+        <h1 aria-live="polite">{count}件選択中</h1>
         <button type="button" class="btn" onClick={onAll}>
           すべて選択
         </button>
@@ -40,17 +40,25 @@ export function SelectBand({
       </header>
     );
   return (
-    <div class="m-selrow">
-      <span class="m-checkwrap" onClick={onAll}>
-        <input type="checkbox" class="m-check" checked={allChecked} aria-label="すべて選択（見えている行）" />
+    <div class="txn-head">
+      <span class="check" onClick={onAll}>
+        <input type="checkbox" checked={allChecked} aria-label="すべて選択（見えている行）" />
       </span>
-      <span class="m-selrow-text" aria-live="polite">
-        {count > 0 ? `${count} 件選択中` : 'すべて選択'}
-      </span>
-      {count > 0 && (
-        <button type="button" class="btn" onClick={onDone}>
-          完了
-        </button>
+      {count > 0 ? (
+        <div class="row">
+          <b aria-live="polite">{count}件選択中</b>
+          <button type="button" class="btn" onClick={onDone}>
+            完了
+          </button>
+        </div>
+      ) : (
+        <div class="txn-row" aria-hidden="true">
+          <span>日付</span>
+          <span>摘要・口座</span>
+          <span>分類</span>
+          <span>領収書</span>
+          <span class="amount">金額</span>
+        </div>
       )}
     </div>
   );
@@ -64,7 +72,7 @@ export function SelectTools({
   onFiltered,
   onUndoLast,
 }: {
-  // 「絞り込み結果をすべて選択（n 件）」の n（null なら出さない。続きが無ければ見えている行の全選択と同じなので出さない）
+  // 「絞り込み結果をすべて選択（n件）」の n（null なら出さない。続きが無ければ見えている行の全選択と同じなので出さない）
   filtered: string | null;
   busy: boolean;
   notice: string;
@@ -73,10 +81,10 @@ export function SelectTools({
   onUndoLast: () => void;
 }) {
   return (
-    <div class="m-seltools">
+    <div class="chips">
       {filtered !== null && (
         <button type="button" class="btn" disabled={busy} onClick={onFiltered}>
-          絞り込み結果をすべて選択（{filtered} 件）
+          絞り込み結果をすべて選択（{filtered}件）
         </button>
       )}
       {undoLast && (
@@ -85,7 +93,7 @@ export function SelectTools({
         </button>
       )}
       {notice && (
-        <p class="m-msg" role="status">
+        <p class="msg" role="status">
           {notice}
         </p>
       )}
@@ -94,7 +102,6 @@ export function SelectTools({
 }
 
 export function BulkBar({
-  wide,
   count,
   busy,
   picker,
@@ -103,10 +110,9 @@ export function BulkBar({
   onClear,
   children,
 }: {
-  wide: boolean;
   count: number;
   busy: boolean;
-  // カテゴリの一覧を開いている（PC のポップオーバーは children で「カテゴリ ▾」の上に出す）
+  // カテゴリの一覧を開いている（PC のポップオーバーは children で「カテゴリ」の上に出す）
   picker: boolean;
   onTag: (t: Tag) => void;
   onPicker: (open: boolean) => void;
@@ -114,22 +120,20 @@ export function BulkBar({
   children?: ComponentChildren;
 }) {
   return (
-    <div class={wide ? 'm-bulkbar m-bulkbar-wide' : 'm-bulkbar'} role="toolbar" aria-label="選択した明細の操作">
-      <span class="m-bulk-count">{count} 件</span>
-      <div class="m-bulk-tags" role="group" aria-label="タグ">
-        {TAG_ORDER.map((t) => (
-          <button type="button" key={t} class="btn" disabled={busy} onClick={() => onTag(t)}>
-            {TAG_LABELS[t]}
-          </button>
-        ))}
-      </div>
-      <span class="m-bulk-catwrap">
-        <button type="button" class="btn m-bulk-cat" aria-expanded={picker} aria-haspopup="dialog" disabled={busy} onClick={() => onPicker(!picker)}>
-          カテゴリ ▾
+    <div class="bulkbar" role="toolbar" aria-label="選択した明細の操作">
+      <b class="bulk-count">{count}件</b>
+      {TAG_ORDER.map((t) => (
+        <button type="button" key={t} class="btn" disabled={busy} onClick={() => onTag(t)}>
+          {t === 'unset' ? '未設定に戻す' : TAG_LABELS[t]}
+        </button>
+      ))}
+      <span class="bulk-cat">
+        <button type="button" class="btn" aria-expanded={picker} aria-haspopup="dialog" disabled={busy} onClick={() => onPicker(!picker)}>
+          カテゴリ
         </button>
         {children}
       </span>
-      <button type="button" class="btn m-bulk-clear" disabled={busy} onClick={onClear}>
+      <button type="button" class="btn bulk-clear" disabled={busy} onClick={onClear}>
         選択を外す
       </button>
     </div>
@@ -150,7 +154,7 @@ export function CategoryPicker({
   wide: boolean;
   count: number;
   cats: Categories | null;
-  // 「新しく作る…」の入力中（null は一覧）
+  // 「カテゴリを追加…」の入力中（null は一覧）
   create?: CategoryDraft | null;
   busy?: boolean;
   onPick: (category: string | null) => void;
@@ -162,9 +166,9 @@ export function CategoryPicker({
 }) {
   const grid =
     create && onCreate && onCreateSubmit ? (
-      <CategoryForm idp="m-catpick-new" draft={create} busy={busy} submitLabel={`作って ${count} 件に付ける`} onDraft={onCreate} onSubmit={onCreateSubmit} onCancel={() => onCreate(null)} />
+      <CategoryForm idp="m-catpick-new" draft={create} busy={busy} submitLabel={`作って${count}件に付ける`} onDraft={onCreate} onSubmit={onCreateSubmit} onCancel={() => onCreate(null)} />
     ) : (
-      <div class="m-catgrid">
+      <div class="seg">
         {assignable(cats).map((c) => (
           <button type="button" key={c.id} onClick={() => onPick(c.id)}>
             <Dot cls={categoryColor(cats, c.id)} />
@@ -175,71 +179,45 @@ export function CategoryPicker({
           {categoryLabel(cats, null)}
         </button>
         {onCreate && (
-          <button type="button" class="m-catnew" onClick={() => onCreate({ label: '', color: assignable(cats).length % CATEGORY_COLORS, error: '' })}>
+          <button type="button" onClick={() => onCreate({ label: '', color: assignable(cats).length % CATEGORY_COLORS, error: '' })}>
             カテゴリを追加…
           </button>
         )}
       </div>
     );
-  const title = create ? '新しいカテゴリ' : `カテゴリを変える（${count} 件）`;
+  const title = create ? '新しいカテゴリ' : `カテゴリを変える（${count}件）`;
   if (wide)
     return (
       <>
-        <div class="m-pop-catch" onClick={onClose} />
-        <div class="m-pop" role="dialog" aria-label={title}>
+        <div class="pop-catch" onClick={onClose} />
+        <div class="pop" role="dialog" aria-label={title}>
           {grid}
         </div>
       </>
     );
   return (
-    <>
-      <div class="m-scrim" onClick={onClose} />
-      <section class="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-catpick-title">
-        <div class="m-grip" aria-hidden="true">
-          <span />
-        </div>
-        <div class="m-sheet-head">
-          <h2 id="m-catpick-title">{title}</h2>
-          <button type="button" class="m-icon" aria-label="閉じる" onClick={onClose}>
-            <Icon name="close" size={22} />
-          </button>
-        </div>
-        <div class="m-sheet-body">{grid}</div>
-      </section>
-    </>
+    <Sheet id="m-catpick-title" title={title} onClose={onClose}>
+      {grid}
+    </Sheet>
   );
 }
 
-export function BulkNoticeBand({
-  wide,
-  notice,
-  busy,
-  onUndo,
-  onDeleteRules,
-}: {
-  wide: boolean;
-  notice: BulkNotice;
-  busy: boolean;
-  onUndo: (batchId: string) => void;
-  onDeleteRules: (ids: string[]) => void;
-}) {
+// 結果の帯。通知トーストと同じ見た目で、一括だけは「元に戻す」「ルールを削除」の 2 つの操作を持つ。
+export function BulkNoticeBand({ notice, busy, onUndo, onDeleteRules }: { notice: BulkNotice; busy: boolean; onUndo: (batchId: string) => void; onDeleteRules: (ids: string[]) => void }) {
   return (
-    <div class={wide ? 'm-bulknote m-bulknote-wide' : 'm-bulknote'} role="status">
+    <div class="notice notice-toast" role="status">
       <p>
-        <span>{notice.text}</span>
-        {notice.undo !== null && (
-          <button type="button" class="m-bulknote-act" disabled={busy} onClick={() => onUndo(notice.undo!)}>
-            元に戻す
-          </button>
-        )}
+        {notice.text} {notice.rulesText}
       </p>
+      {notice.undo !== null && (
+        <button type="button" class="notice-act" disabled={busy} onClick={() => onUndo(notice.undo!)}>
+          元に戻す
+        </button>
+      )}
       {notice.rules.length > 0 && (
-        <p>
-          <span>{notice.rulesText}</span>
-          <button type="button" class="m-bulknote-act" disabled={busy} onClick={() => onDeleteRules(notice.rules)}>
-            削除
-          </button>
-        </p>
+        <button type="button" class="notice-act" disabled={busy} onClick={() => onDeleteRules(notice.rules)}>
+          ルールを削除
+        </button>
       )}
     </div>
   );

@@ -2,6 +2,8 @@
 // src/cashflow/forecast.ts に合わせる。描画（*.tsx）から使い、テスト（test/unit/money-pwa.test.ts）からも直接読む。
 // 給与所得の計算はサーバーと同じ関数（rates.ts は import の無い定数と純関数だけ。money のチャンクに入る）。
 import { salaryIncomeOf } from '../../../src/cashflow/tax/rates.ts';
+import { needsSettlement } from './settlement.ts';
+
 export type Tag = 'business' | 'private' | 'unset';
 export type TransferKind = 'transfer' | 'card_settlement' | 'charge';
 export type Amounts = { income: number; expense: number };
@@ -20,7 +22,7 @@ export const CATEGORY_COLORS = 12;
 export function categoryLabelError(label: string): string {
   const n = [...label.trim()].length;
   if (n === 0) return '名前を入れてください。';
-  return n > CATEGORY_LABEL_MAX ? `名前は ${CATEGORY_LABEL_MAX} 字までです。` : '';
+  return n > CATEGORY_LABEL_MAX ? `名前は${CATEGORY_LABEL_MAX}字までです。` : '';
 }
 
 export type Txn = {
@@ -247,7 +249,7 @@ export const VISIBILITY_LABELS: Record<McpVisibility, string> = { full: '明細�
 export const VISIBILITY_ORDER: readonly McpVisibility[] = ['none', 'summary', 'full'];
 export const SCHEDULE_CATEGORY_LABELS: Record<ScheduleCategory, string> = { tax: '税金', insurance: '保険', car: '車', savings: '積立', other: 'その他', income: '収入' };
 export const SCHEDULE_CATEGORIES: readonly ScheduleCategory[] = ['tax', 'insurance', 'car', 'savings', 'other', 'income'];
-export const RECURRENCE_LABELS: Record<Recurrence, string> = { once: '1 回だけ', monthly: '毎月', bimonthly: '2 か月ごと', quarterly: '3 か月ごと', yearly: '毎年', biennial: '2 年ごと' };
+export const RECURRENCE_LABELS: Record<Recurrence, string> = { once: '1回だけ', monthly: '毎月', bimonthly: '2か月ごと', quarterly: '3か月ごと', yearly: '毎年', biennial: '2年ごと' };
 export const RECURRENCES: readonly Recurrence[] = ['once', 'monthly', 'bimonthly', 'quarterly', 'yearly', 'biennial'];
 export const RECURRENCE_MONTHS: Record<Exclude<Recurrence, 'once'>, number> = { monthly: 1, bimonthly: 2, quarterly: 3, yearly: 12, biennial: 24 };
 export const DEFAULT_NOTIFY_DAYS = 14;
@@ -275,26 +277,26 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_category: 'カテゴリが正しくありません。',
   category_archived: 'このカテゴリはアーカイブしてあります。戻してから使ってください。',
   duplicate_label: '同じ名前のカテゴリがあります。',
-  invalid_label: `名前は 1〜${CATEGORY_LABEL_MAX} 字にしてください。`,
+  invalid_label: `名前は1〜${CATEGORY_LABEL_MAX}字にしてください。`,
   invalid_color: '色が正しくありません。',
-  too_many_categories: 'カテゴリが多すぎます（使っているものは 40 件まで）。使わないものをアーカイブしてください。',
+  too_many_categories: 'カテゴリが多すぎます（使っているものは40件まで）。使わないものをアーカイブしてください。',
   cannot_archive: '「その他」はアーカイブできません。',
   invalid_tag: 'タグが正しくありません。',
-  invalid_name: '名称を入れてください（200 文字まで）。',
-  invalid_amount: '金額は 1 円以上の整数で入れてください。',
+  invalid_name: '名称を入れてください（200文字まで）。',
+  invalid_amount: '金額は1円以上の整数で入れてください。',
   invalid_anchor_date: '最初の支払日が正しくありません。',
   invalid_end_date: '終わりの日が正しくありません。',
-  invalid_notify_days_before: '知らせる日数は 0〜365 で入れてください。',
+  invalid_notify_days_before: '知らせる日数は0〜365で入れてください。',
   end_before_anchor: '終わりの日は最初の支払日より後にしてください。',
   invalid_category_for_direction: 'この分類は、選んだ収支（支出・収入）の予定には使えません。',
-  invalid_recurrence: '周期が正しくありません（「3 か月ごと」はサーバーの更新後に使えます）。',
+  invalid_recurrence: '周期が正しくありません（「3か月ごと」はサーバーの更新後に使えます）。',
   invalid_pattern: '摘要の文字が正しくありません。',
   invalid_card_settlement_account_id: '引落元の口座が正しくありません。',
-  invalid_card_settlement_pattern: '引落の摘要の文字は 1〜200 文字で入れてください。',
+  invalid_card_settlement_pattern: '引落の摘要の文字は1〜200文字で入れてください。',
   unknown_account: '口座が見つかりません。',
   not_open: 'この提案はもう処理されています。',
   not_found: '見つかりませんでした。読み直してください。',
-  anchor_date_required: '1 回だけの予定は、今日より後の支払日を入れてください。',
+  anchor_date_required: '1回だけの予定は、今日より後の支払日を入れてください。',
   already_decided: 'この出費はもう処理されています。',
   invalid_kind: '種別が正しくありません。',
   not_csv_account: 'この口座は CSV では取り込めません（freee から同期する口座です）。',
@@ -305,11 +307,11 @@ export const ERROR_TEXT: Record<string, string> = {
   empty_file: 'CSV に明細の行がありません。',
   income_required: '売上を入れてください（保存した年の売上も所得もありません）。',
   invalid_year: '年が正しくありません。',
-  invalid_revenue: '売上は 0 以上の整数で入れてください。',
-  invalid_expenses: '経費は 0 以上の整数で入れてください。',
-  invalid_taxable_purchases: '課税仕入は 0 以上の整数で入れてください。',
-  invalid_ideco: 'iDeCo は 0 以上の整数で入れてください。',
-  invalid_kyosai: '小規模企業共済は 0 以上の整数で入れてください。',
+  invalid_revenue: '売上は0以上の整数で入れてください。',
+  invalid_expenses: '経費は0以上の整数で入れてください。',
+  invalid_taxable_purchases: '課税仕入は0以上の整数で入れてください。',
+  invalid_ideco: 'iDeCo は0以上の整数で入れてください。',
+  invalid_kyosai: '小規模企業共済は0以上の整数で入れてください。',
   already_linked: 'この領収書はもう紐付いています。',
   not_linked: 'この領収書は紐付いていません。読み直してください。',
   document_not_found: '領収書が見つかりませんでした。',
@@ -318,18 +320,18 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_salary_after_deduction: 'どれかの年で、給与所得控除後の金額が支払金額より大きくなっています。',
   salary_income_required: 'どれかの年で、源泉徴収税額・社会保険料等の金額だけが入っています。支払金額か給与所得控除後の金額も入れてください。',
   invalid_consumption_mode: '消費税の方式の値が正しくありません。',
-  simplified_class_required: '簡易課税は事業区分（第 1〜6 種）を選んでください。',
+  simplified_class_required: '簡易課税は事業区分（第1〜6種）を選んでください。',
   invalid_simplified_class: '事業区分は簡易課税のときだけ選べます。',
 };
 
-// 「時間をおいて…（HTTP n）」。何に失敗したかを先に書いてある所（ホームの取得の失敗）ではこれだけ添える。
-export const retryText = (status: number): string => (status === 0 ? '通信できません。電波の良い所でもう一度試してください。' : `時間をおいてもう一度試してください（HTTP ${status}）。`);
+// 次にすること。何に失敗したかを先に書いてある所（ホームの取得の失敗）ではこれだけ添える。
+export const retryText = (status: number): string => (status === 0 ? '通信環境を確認してもう一度試してください。' : '時間をおいてもう一度試してください。');
 
+// 知らないコードや HTTP の番号は、そのまま見せない。
 export function failText(status: number, body?: unknown): string {
-  if (status === 0) return retryText(0);
-  const err = typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string' ? (body as { error: string }).error : null;
-  if (err) return ERROR_TEXT[err] ?? `受け付けられませんでした（${err}）。`;
-  return `処理できませんでした。${retryText(status)}`;
+  const err = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : null;
+  const known = status !== 0 && typeof err === 'string' ? ERROR_TEXT[err] : undefined;
+  return known ?? `${status === 0 ? '通信できませんでした。' : '処理できませんでした。'}${retryText(status)}`;
 }
 
 // ---- CSV の取り込み（POST /api/accounts/:id/import、src/bank/csv/import.ts） ----
@@ -362,11 +364,11 @@ export const CSV_ERRORS_SHOWN = 20;
 export const CSV_MAX_BYTES = 5 * 1024 * 1024;
 
 export function csvRowError(e: { line: number; reason: string }): string {
-  return `${e.line} 行目: ${CSV_ROW_ERROR_TEXT[e.reason] ?? e.reason}`;
+  return `${e.line}行目: ${CSV_ROW_ERROR_TEXT[e.reason] ?? '読み取れません'}`;
 }
 
 export function importSummary(r: CsvImportResult): string {
-  return `新規 ${r.rows_new} 件・統合 ${r.rows_merged} 件・ポイント ${r.rows_skipped_points} 件を除外・エラー ${r.rows_error} 件`;
+  return `新規 ${r.rows_new}件・統合 ${r.rows_merged}件・ポイント ${r.rows_skipped_points}件を除外・エラー ${r.rows_error}件`;
 }
 
 // CSV だけの口座の種別（POST /api/accounts の kind）。「その他」は wallet。
@@ -381,7 +383,7 @@ export const CSV_ACCOUNT_KINDS: readonly { kind: AccountKind; label: string }[] 
 // month は月次から来たときの「その月」（TxnFilter.month）。year は経費の「直近 12 か月」から来たとき（今月を含む 12 か月）。
 // range は分析の画面（四半期・年）から来たときだけ（TxnFilter.range の from〜to）。
 export type Period = 'this' | 'last' | 'three' | 'all' | 'month' | 'year' | 'range';
-export const PERIOD_LABELS: Record<Exclude<Period, 'month' | 'year' | 'range'>, string> = { this: '今月', last: '先月', three: '3 か月', all: 'すべて' };
+export const PERIOD_LABELS: Record<Exclude<Period, 'month' | 'year' | 'range'>, string> = { this: '今月', last: '先月', three: '3か月', all: 'すべて' };
 export const PERIODS: readonly Exclude<Period, 'month' | 'year' | 'range'>[] = ['this', 'last', 'three', 'all'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -435,6 +437,7 @@ export const emptyFilter = (): TxnFilter => ({ period: 'this', accountId: '', ta
 export const filterCount = (f: TxnFilter) => [f.accountId, f.tag, f.category, f.q.trim()].filter((x) => x !== '').length;
 // 明細が 0 件のときの文。絞り込み中・期間だけ・まだ 1 件も無い、を分けて次の操作を案内する。
 export function txnsEmptyText(f: TxnFilter): string {
+  if (f.q.trim()) return '該当する明細はありません。検索条件を変えてください。';
   if (filterCount(f) > 0 || f.side || f.excluded || f.vendorKey || f.receipt) return '条件に合う明細はありません。絞り込みを変えてください。';
   if (f.period !== 'all') return 'この期間の明細はありません。期間を変えるか、「口座」で同期してください。';
   return '明細はまだありません。「口座」で同期するか、CSV を取り込んでください。';
@@ -454,7 +457,9 @@ export function txnsUrl(f: TxnFilter, today: string, cursor: string | null, limi
   const q = f.q.trim();
   if (q) p.set('q', q);
   if (f.side) p.set('side', f.side);
-  if (f.excluded) p.set('excluded', f.excluded);
+  // 未設定は振替・引落・チャージを除く（GET /api/bank/overview の untagged_count と同じ条件）
+  const excluded = f.excluded ?? (f.tag === 'unset' ? '0' : undefined);
+  if (excluded) p.set('excluded', excluded);
   if (f.vendorKey) p.set('vendor_key', f.vendorKey);
   if (f.receipt) p.set('receipt', f.receipt);
   if (cursor) p.set('cursor', cursor);
@@ -619,16 +624,16 @@ export function draftBody(d: ItemDraft): Record<string, unknown> | null {
 // ---- 資金繰り ----
 
 export function warningText(w: ForecastWarning, accountName: (id: string) => string): string {
-  if (w.kind === 'no_balance') return `${accountName(w.account_id)} の残高がありません（0 円として計算しています）。`;
-  if (w.kind === 'stale_balance') return `${accountName(w.account_id)} の残高が ${w.as_of_date} から更新されていません。`;
+  if (w.kind === 'no_balance') return `${accountName(w.account_id)}の残高がありません（0円として計算しています）。`;
+  if (w.kind === 'stale_balance') return `${accountName(w.account_id)}の残高が${w.as_of_date}から更新されていません。`;
   if (w.kind === 'tax_profile_missing') return '税・保険の見積もりが未設定です（その他 → 税・保険）。';
   if (w.kind === 'consumption_tax_mode_unset') return '消費税は見通しに入っていません（方式が未設定）。';
   if (w.kind === 'special20_expired') return SPECIAL20_EXPIRED;
   if (w.kind === 'simplified_class_missing') return SIMPLIFIED_CLASS_MISSING;
   if (w.kind === 'revenue_missing') return revenueMissing(w.year);
   return w.months_available === 0
-    ? '過去の明細がまだ無いため、予定外支出の目安を 0 円にしています。'
-    : `過去の明細が ${w.months_available} か月分しかないため、予定外支出の目安は粗い値です。`;
+    ? '過去の明細がまだ無いため、予定外支出の目安を0円にしています。'
+    : `過去の明細が${w.months_available}か月分しかないため、予定外支出の目安は粗い値です。`;
 }
 
 // 予定収入が 36 か月で 0 なら、残高は減る一方の見通し（収入の予定を足すよう促す）。
@@ -636,7 +641,7 @@ export const noIncome = (cf: Forecast) => cf.months.every((m) => m.planned_in ==
 // ---- 口座 ----
 
 // 引落の設定が済んでいないカード（引落元か摘要の文字が空。サーバーの cards_without_settlement と同じ条件）。二重計上になる。
-export const needsSettlement = (a: Account) => a.kind === 'card' && a.active && (!a.card_settlement_account_id || !a.card_settlement_pattern);
+export { needsSettlement };
 
 // GET /api/bank_txns（tag=unset・category=none など）の 1 ページから件数（集計外は数えない）。
 // 上限（limit）まで返ってきたか次があるなら、集計外を除いた数に関係なく返ってきた件数で more（limit=100 なら「100+」）。
@@ -711,7 +716,7 @@ export function accountPatch(a: Account, d: AccountDraft): Record<string, unknow
   return out;
 }
 
-export const syncText = (created: boolean) => (created ? '同期を始めました。しばらくしてから読み直してください。' : '実行中か、10 分以内に実行済みです。');
+export const syncText = (created: boolean) => (created ? '同期を始めました。しばらくしてから読み直してください。' : '実行中か、10分以内に実行済みです。');
 
 // ---- お金のホーム（今日使えるお金・今月の進み・確認すること・各画面への入口） ----
 
@@ -817,35 +822,22 @@ export function incomeAhead(cf: Forecast | null, month: string): { total: number
   return { total: m?.planned_in ?? 0, first: items[0] ?? null };
 }
 
-// ホームの「確認すること」。並びは 引落元 → 提案 → 未設定の明細 → 収入の予定なし。
+// ホームの「確認すること」。並びは 引落元 → 提案 → 収入の予定なし（未設定の明細は上の件数の行にある）。
 export type Notice =
   | { kind: 'card_settlement'; accountId: string; name: string }
   | { kind: 'candidates'; count: number }
-  | { kind: 'untagged'; count: number; more: boolean }
   | { kind: 'no_income' };
 export function notices(o: Overview, cf: Forecast | null): Notice[] {
   const out: Notice[] = o.cards_without_settlement.map((c) => ({ kind: 'card_settlement' as const, accountId: c.account_id, name: c.name }));
   if (o.open_candidates > 0) out.push({ kind: 'candidates', count: o.open_candidates });
-  if (o.untagged_count !== null && o.untagged_count > 0) out.push({ kind: 'untagged', count: o.untagged_count, more: o.untagged_more === true });
   if (cf && noIncome(cf)) out.push({ kind: 'no_income' });
   return out;
 }
 
-// カテゴリ別の差が目立つか（平均より 2 万円以上、かつ平均の半分以上多い）。太字と、ホームの月次の文に使う。
+// カテゴリ別の差が目立つか（平均より 2 万円以上、かつ平均の半分以上多い）。太字に使う。
 export function notableDiff(r: { expense: number; diff: number }): boolean {
   const avg = r.expense - r.diff;
   return r.diff >= 20000 && r.diff >= avg * 0.5;
-}
-
-// 月次の入口の 1 行: 「10 月の差額 −20,000（税金が平均より多い）」。目立つ差のうちいちばん大きいカテゴリを添える。
-export function monthlyLine(months: MonthlySummary[], month: string, cats: Categories | null): string | null {
-  const cur = months.find((m) => m.month === month);
-  if (!cur) return null;
-  const top = categoryRows(months, month)
-    .filter((r) => r.category !== null && notableDiff(r))
-    .sort((a, b) => b.diff - a.diff)[0];
-  const head = `${Number(month.slice(5, 7))} 月の差額 ${yen(cur.total.net)}`;
-  return top ? `${head}（${categoryLabel(cats, top.category)}が平均より多い）` : head;
 }
 
 // 有効なカードの今月の利用（月次集計の口座別の支出）。口座 id → 額。カードは残高を持たないので、口座の画面とホームの注記はこれを出す。
@@ -864,18 +856,18 @@ export function cardUsage(accounts: Account[], s: MonthlySummary | null | undefi
 // 結論。不足する月があれば「YYYY-MM に残す額を下回ります」、無ければ「3 年間足ります」。減らせば足りる額（cut_per_month_to_survive）があれば添える。
 export function verdict(cf: Forecast): { short: boolean; title: string; detail: string; cut: string | null } {
   const n = cf.months.length;
-  const span = n > 0 && n % 12 === 0 ? `${n / 12} 年間` : `${n} か月`;
+  const span = n > 0 && n % 12 === 0 ? `${n / 12}年間` : `${n}か月`;
   const last = cf.months[n - 1];
   const cut = cf.cut_per_month_to_survive;
-  const cutText = typeof cut === 'number' && cut > 0 ? `予定にない支出を月 ${yen(cut)} 円減らすと、${span}は足ります。` : null;
+  const cutText = typeof cut === 'number' && cut > 0 ? `予定にない支出を月${yen(cut)}円減らすと、${span}は足ります。` : null;
   if (cf.first_shortfall_month) {
     const detail =
-      last && last.balance_end < 0 ? `このままだと ${last.month} に残高が ${yen(last.balance_end)} になります。` : `このままだと ${cf.first_shortfall_month} から残す額に足りません。`;
-    return { short: true, title: `${cf.first_shortfall_month} に残す額を下回ります`, detail, cut: cutText };
+      last && last.balance_end < 0 ? `このままだと${last.month}に残高が${yen(last.balance_end)}になります。` : `このままだと${cf.first_shortfall_month}から残す額に足りません。`;
+    return { short: true, title: `${cf.first_shortfall_month}に残す額を下回ります`, detail, cut: cutText };
   }
   const lo = cf.months.reduce<ForecastMonth | null>((a, m) => (a === null || m.margin < a.margin ? m : a), null);
   const low = cf.min_month ?? (lo ? { month: lo.month, margin: lo.margin } : null);
-  return { short: false, title: `${span}足ります`, detail: low ? `いちばん余裕が少ないのは ${low.month}（残す額を引いて ${yen(low.margin)}）。` : '', cut: null };
+  return { short: false, title: `${span}足ります`, detail: low ? `いちばん余裕が少ないのは${low.month}（残す額を引いて ${yen(low.margin)}）。` : '', cut: null };
 }
 
 // 年ごとに 12 か月ずつ。足りない月（margin < 0）の数と、最低の余裕（同じなら早い月）。
@@ -890,9 +882,9 @@ export function yearGroups(months: ForecastMonth[]): YearGroup[] {
   return out;
 }
 export function yearSummary(g: YearGroup): string {
-  if (g.shortCount === 0) return `ずっと足りる · 最低の余裕 ${yen(g.low.margin)}（${g.low.month}）`;
+  if (g.shortCount === 0) return `ずっと足りる・最低の余裕 ${yen(g.low.margin)}（${g.low.month}）`;
   const all = g.shortCount === g.months.length;
-  return `${all ? `${g.months.length} か月とも` : `${g.shortCount} か月`}残す額に足りない · 最大 ${yen(g.low.margin)}（${g.low.month}）`;
+  return `${all ? `${g.months.length}か月とも` : `${g.shortCount}か月`}残す額に足りない・最大 ${yen(g.low.margin)}（${g.low.month}）`;
 }
 
 // 予定の分類と周期（資金繰りの items は id・名前・金額だけなので、台帳から id で引く）。
@@ -1002,25 +994,21 @@ export function occurrenceCount(c: Candidate): number {
 
 // ---- 明細 ----
 
-// 日付ごとのまとまり（並びはそのまま）。net は集計外を除いた 収入 − 支出。
-export type DayGroup = { date: string; net: number; items: Txn[] };
-export function groupByDate(items: Txn[]): DayGroup[] {
-  const out: DayGroup[] = [];
+// 月ごとのまとまり（並びはそのまま）。
+export type MonthGroup = { month: string; items: Txn[] };
+export function groupByMonth(items: Txn[]): MonthGroup[] {
+  const out: MonthGroup[] = [];
   for (const t of items) {
-    let g = out[out.length - 1];
-    if (!g || g.date !== t.txn_date) {
-      g = { date: t.txn_date, net: 0, items: [] };
-      out.push(g);
-    }
-    g.items.push(t);
-    if (!t.excluded) g.net += t.side === 'income' ? t.amount : -t.amount;
+    const month = t.txn_date.slice(0, 7);
+    const g = out[out.length - 1];
+    if (g?.month === month) g.items.push(t);
+    else out.push({ month, items: [t] });
   }
   return out;
 }
+export const monthLabel = (month: string) => `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`;
 // 「11/6（金）今日」。
 export const dayLabel = (date: string, today: string) => `${md(date)}（${weekday(date)}）${date === today ? '今日' : ''}`;
-// 右端のタグを押したときの次のタグ（事業 ⇄ 私用。未設定は事業へ）。
-export const nextTag = (t: Tag): Tag => (t === 'business' ? 'private' : 'business');
 // 読み込んだ分の収入の合計（集計外は数えない）。
 export const txnIncome = (items: Txn[]) => items.reduce((a, t) => (t.side === 'income' && !t.excluded ? a + t.amount : a), 0);
 // 期間の表示「11/1〜11/6」。全部は「全期間」。
@@ -1114,21 +1102,21 @@ export type RunSummary = { run_id: string; created: number; updated: number; dea
 // 予定の先頭のカードに出すもの（profile の応答と、最新の再計算の時刻 = GET /api/tax/estimates の created_at）。
 export type TaxSummary = TaxProfileResponse & { last_run_at: string | null };
 
-export const BLUE_RETURN_LABELS: Record<BlueReturn, string> = { '65': '65 万', '55': '55 万', '10': '10 万', white: '白色' };
+export const BLUE_RETURN_LABELS: Record<BlueReturn, string> = { '65': '65万', '55': '55万', '10': '10万', white: '白色' };
 export const BLUE_RETURNS: readonly BlueReturn[] = ['65', '55', '10', 'white'];
 const BLUE_DEDUCTION: Record<BlueReturn, number> = { '65': 650000, '55': 550000, '10': 100000, white: 0 };
-export const PENSION_LABELS: Record<Exclude<PensionMode, 'none'>, string> = { monthly: '月払い', prepay6: '6 か月', prepay12: '1 年', prepay24: '2 年' };
+export const PENSION_LABELS: Record<Exclude<PensionMode, 'none'>, string> = { monthly: '月払い', prepay6: '6か月', prepay12: '1年', prepay24: '2年' };
 export const PENSION_MODES: readonly Exclude<PensionMode, 'none'>[] = ['monthly', 'prepay6', 'prepay12', 'prepay24'];
-export const CONSUMPTION_LABELS: Record<string, string> = { unset: '未設定', exempt: '免税', special20: '2 割・3 割特例', simplified: '簡易課税', standard: '本則' };
+export const CONSUMPTION_LABELS: Record<string, string> = { unset: '未設定', exempt: '免税', special20: '2割・3割特例', simplified: '簡易課税', standard: '本則' };
 export const CONSUMPTION_MODES: readonly Exclude<ConsumptionMode, 'unset'>[] = ['exempt', 'special20', 'simplified', 'standard'];
 // 簡易課税の事業区分（みなし仕入率）。
 export const SIMPLIFIED_CLASS_LABELS: readonly { v: number; label: string }[] = [
-  { v: 1, label: '第 1 種 卸売 90%' },
-  { v: 2, label: '第 2 種 小売 80%' },
-  { v: 3, label: '第 3 種 製造 70%' },
-  { v: 4, label: '第 4 種 その他 60%' },
-  { v: 5, label: '第 5 種 サービス 50%' },
-  { v: 6, label: '第 6 種 不動産 40%' },
+  { v: 1, label: '第1種 卸売 90%' },
+  { v: 2, label: '第2種 小売 80%' },
+  { v: 3, label: '第3種 製造 70%' },
+  { v: 4, label: '第4種 その他 60%' },
+  { v: 5, label: '第5種 サービス 50%' },
+  { v: 6, label: '第6種 不動産 40%' },
 ];
 // 2 割特例・3 割特例の最後の年分（src/cashflow/tax/rates.ts の CTAX_SPECIAL20_LAST_YEAR）。方式の値は 2 つとも special20。
 export const SPECIAL20_LAST_YEAR = 2026;
@@ -1139,19 +1127,19 @@ export function specialPayPct(year: number): 20 | 30 | null {
   if (year <= SPECIAL30_LAST_YEAR) return 30;
   return null;
 }
-export const SPECIAL20_EXPIRED = '2 割・3 割特例は 2028 年分までです（2026 年分までは 2 割、2027・2028 年分は 3 割）。2029 年分以降の消費税は、方式を選ぶまで見通しに入りません。';
+export const SPECIAL20_EXPIRED = '2割・3割特例は2028年分までです（2026年分までは2割、2027・2028年分は3割）。2029年分以降の消費税は、方式を選ぶまで見通しに入りません。';
 // 方式の表示名。year があれば special20 をその年の特例（2 割 / 3 割）で出す。
 export function consumptionModeLabel(mode: ConsumptionMode, cls: number | null, year?: number): string {
   if (mode === 'special20') {
     const pct = year === undefined ? null : specialPayPct(year);
-    return pct === 20 ? '2 割特例' : pct === 30 ? '3 割特例' : CONSUMPTION_LABELS.special20!;
+    return pct === 20 ? '2割特例' : pct === 30 ? '3割特例' : CONSUMPTION_LABELS.special20!;
   }
-  if (mode === 'simplified') return cls === null ? '簡易課税' : `簡易課税 第 ${cls} 種`;
+  if (mode === 'simplified') return cls === null ? '簡易課税' : `簡易課税 第${cls}種`;
   return CONSUMPTION_LABELS[mode] ?? mode;
 }
 export const SIMPLIFIED_CLASS_MISSING = '簡易課税の事業区分が未設定なので消費税は見通しに入りません。';
 // 消費税を作る方式なのに、その年分の売上が無い（所得を直接入れた年）。
-export const revenueMissing = (year: number) => `${year} 年分は売上が未入力なので消費税は見通しに入りません（所得だけでは計算できません）。`;
+export const revenueMissing = (year: number) => `${year}年分は売上が未入力なので消費税は見通しに入りません（所得だけでは計算できません）。`;
 // 個人事業税の納税通知が来ているときの税率。
 export const BIZ_TAX_RATE = 0.05;
 
@@ -1202,13 +1190,13 @@ export function taxIncome(years: TaxYear[], year: number, blue: BlueReturn): num
 // ISO の日時 → 東京の暦日（YYYY-MM-DD）。
 export const tokyoDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 10);
 
-// カードの 1 行: 「2026 年分 所得 400万円 · 消費税 2 割特例 / 最終計算 11/7」。消費税はその年に効く方式（年の行の指定 → プロファイル）。
+// カードの 1 行: 「2026 年分 所得 400万円・消費税 2 割特例 / 最終計算 11/7」。消費税はその年に効く方式（年の行の指定 → プロファイル）。
 export function taxCardLine(t: TaxSummary, today: string): string {
   const y = Number(today.slice(0, 4));
   const inc = taxIncome(t.years, y, t.profile?.blue_return ?? '65');
   const last = t.last_run_at ? md(tokyoDate(t.last_run_at)) : '—';
   const eff = yearCtaxEffective(y, [], t.years, { mode: t.profile?.consumption_mode ?? 'unset', cls: t.profile?.simplified_class ?? null });
-  return `${y} 年分 所得 ${inc === null ? '未入力' : `${man(inc)}円`} · 消費税 ${consumptionModeLabel(eff.mode, eff.cls, y)} / 最終計算 ${last}`;
+  return `${y}年分 所得 ${inc === null ? '未入力' : `${man(inc)}円`}・消費税 ${consumptionModeLabel(eff.mode, eff.cls, y)} / 最終計算 ${last}`;
 }
 
 export type TaxProfileDraft = {
@@ -1266,10 +1254,10 @@ export function taxProfileBody(d: TaxProfileDraft): Record<string, unknown> | st
   const m4064 = parseAmount(d.nhi_members_40_64);
   const deps = parseAmount(d.dependents);
   const other = parseAmount(d.other_deductions);
-  if (typeof members !== 'number' || members > 20) return '国保の加入人数は 0〜20 で入れてください。';
-  if (typeof m4064 !== 'number' || m4064 > members) return '40〜64 歳の人数は加入人数以下で入れてください。';
-  if (typeof deps !== 'number' || deps > 20) return '扶養の人数は 0〜20 で入れてください。';
-  if (other === undefined) return 'iDeCo 等の年額は 0 以上の整数で入れてください。';
+  if (typeof members !== 'number' || members > 20) return '国保の加入人数は0〜20で入れてください。';
+  if (typeof m4064 !== 'number' || m4064 > members) return '40〜64歳の人数は加入人数以下で入れてください。';
+  if (typeof deps !== 'number' || deps > 20) return '扶養の人数は0〜20で入れてください。';
+  if (other === undefined) return 'iDeCo 等の年額は0以上の整数で入れてください。';
   if (d.consumption_mode === 'simplified' && d.simplified_class === '') return '簡易課税の事業区分を選んでください。';
   return {
     blue_return: d.blue_return,
@@ -1358,19 +1346,19 @@ export function yearCtaxNotes(year: number, cur: CtaxPick, prev: CtaxPick): stri
   const pct = specialPayPct(year);
   if (cur.mode === 'special20' && pct === null) out.push(SPECIAL20_EXPIRED);
   if (cur.mode === 'special20' && pct === 30) {
-    out.push(`3 割特例（売上税額の 30%）で計算します。2 年前（${year - 2} 年）の課税売上が 1,000 万円を超える年は使えません。`);
+    out.push(`3割特例（売上税額の30%）で計算します。2年前（${year - 2}年）の課税売上が1,000万円を超える年は使えません。`);
   }
   if (cur.mode === 'simplified') {
     const afterSpecial = prev.mode === 'special20' && year - 1 <= SPECIAL30_LAST_YEAR;
     if (afterSpecial) {
       out.push(
-        `前の年分に 2 割・3 割特例を使っていれば、簡易課税制度選択届出書は ${year} 年分の確定申告の期限（${year + 1} 年 3 月 31 日。土日なら翌月曜）までに出せば、${year} 年分から簡易課税にできます。簡易課税は 2 年続ける必要があります。`,
+        `前の年分に2割・3割特例を使っていれば、簡易課税制度選択届出書は${year}年分の確定申告の期限（${year + 1}年3月31日。土日なら翌月曜）までに出せば、${year}年分から簡易課税にできます。簡易課税は2年続ける必要があります。`,
       );
     } else if (prev.mode !== 'simplified') {
-      out.push(`${year} 年分から簡易課税にするには、${year - 1} 年 12 月 31 日までに簡易課税制度選択届出書を出す必要があります。`);
+      out.push(`${year}年分から簡易課税にするには、${year - 1}年12月31日までに簡易課税制度選択届出書を出す必要があります。`);
     }
     if (pct === 30 && cur.cls !== null && cur.cls >= 4) {
-      out.push(`3 割特例は売上税額の 30%、簡易課税 第 ${cur.cls} 種は ${SIMPLIFIED_PAY_PCT[cur.cls]}% です。3 割特例は 2 年前（${year - 2} 年）の課税売上が 1,000 万円以下の年だけ使えます。`);
+      out.push(`3割特例は売上税額の30%、簡易課税 第${cur.cls}種は${SIMPLIFIED_PAY_PCT[cur.cls]}%です。3割特例は2年前（${year - 2}年）の課税売上が1,000万円以下の年だけ使えます。`);
     }
   }
   return out;
@@ -1412,7 +1400,7 @@ export function taxYearBodies(drafts: TaxYearDraft[], years: TaxYear[]): { year:
     let any = false;
     for (const f of fieldsOf(d.kind)) {
       const v = parseAmount(d.values[f.k] ?? '', f.k === 'business_income');
-      if (v === undefined) return `${d.year} 年の「${f.label}」は整数で入れてください。`;
+      if (v === undefined) return `${d.year}年の「${f.label}」は整数で入れてください。`;
       body[f.k] = v;
       if (v !== null) any = true;
       if ((row?.[f.k] ?? null) !== v) changed = true;
@@ -1435,9 +1423,9 @@ export function taxYearBodies(drafts: TaxYearDraft[], years: TaxYear[]): { year:
 function taxSalaryError(year: number, b: Record<string, unknown>): string | null {
   const income = b.salary_income as number | null | undefined;
   const after = b.salary_after_deduction as number | null | undefined;
-  if (income != null && after != null && after > income) return `${year} 年の「給与所得控除後の金額」は「支払金額」以下で入れてください。`;
+  if (income != null && after != null && after > income) return `${year}年の「給与所得控除後の金額」は「支払金額」以下で入れてください。`;
   if ((b.salary_withheld_tax != null || b.salary_social_insurance != null) && income == null && after == null) {
-    return `${year} 年の「源泉徴収税額」「社会保険料等の金額」を入れるときは、「支払金額」か「給与所得控除後の金額」も入れてください。`;
+    return `${year}年の「源泉徴収税額」「社会保険料等の金額」を入れるときは、「支払金額」か「給与所得控除後の金額」も入れてください。`;
   }
   return null;
 }
@@ -1451,15 +1439,15 @@ export function taxWarningText(w: TaxWarning): string {
     case 'special20_expired':
       return SPECIAL20_EXPIRED;
     case 'special_base_over_10m':
-      return `${w.year} 年分は 2 割・3 割特例を使えない見込みです（基準期間の ${w.base_year} 年の課税売上が 1,000 万円を超えています）。簡易課税か本則を選んでください。今は特例のまま計算しています。`;
+      return `${w.year}年分は2割・3割特例を使えない見込みです（基準期間の${w.base_year}年の課税売上が1,000万円を超えています）。簡易課税か本則を選んでください。今は特例のまま計算しています。`;
     case 'simplified_class_missing':
       return SIMPLIFIED_CLASS_MISSING;
     case 'revenue_missing':
       return revenueMissing(w.year);
     case 'income_missing':
-      return `${w.year} 年の所得が無い分は作っていません。`;
+      return `${w.year}年の所得が無い分は作っていません。`;
     case 'income_tax_refund':
-      return `${w.year} 年分の所得税は約 ${yen(w.amount)} 円の還付見込み（入金予定には入れていません）。`;
+      return `${w.year}年分の所得税は約${yen(w.amount)}円の還付見込み（入金予定には入れていません）。`;
     case 'pinned_withdrawn':
       return '計算から外れた手直しの項目を残しています。';
     case 'possible_duplicate':
@@ -1492,7 +1480,7 @@ export function taxSaveBody(
 export function runText(run: RunSummary, head: string): string {
   const pinned = run.skipped_pinned.length;
   const warns = [...new Set(run.warnings.map(taxWarningText))];
-  return [`${head}予定は作成 ${run.created}・更新 ${run.updated}・停止 ${run.deactivated} 件`, pinned > 0 ? `（手直しの ${pinned} 件はそのまま）` : '', '。', ...warns].join('');
+  return [`${head}予定は作成 ${run.created}・更新 ${run.updated}・停止 ${run.deactivated}件`, pinned > 0 ? `（手直しの${pinned}件はそのまま）` : '', '。', ...warns].join('');
 }
 
 // ---- 税の試算（POST /api/tax/simulate、src/cashflow/tax/simulate.ts。同じ売上が続いた年の 1 年分。何も保存しない） ----
@@ -1630,7 +1618,7 @@ export function taxSimBody(f: TaxSimForm): Record<string, unknown> | string {
   const body: Record<string, unknown> = f.year === '' ? {} : { year: Number(f.year) };
   for (const x of SIM_FIELDS) {
     const v = parseMan(f[x.k]);
-    if (v === undefined) return `「${x.label}」は 0 以上の整数（万円）で入れてください。`;
+    if (v === undefined) return `「${x.label}」は0以上の整数（万円）で入れてください。`;
     if (v !== null) body[x.key] = v;
   }
   if (f.mode !== '') body.profile = { consumption_mode: f.mode, ...(f.mode === 'simplified' && f.cls !== '' ? { simplified_class: Number(f.cls) } : {}) };
@@ -1641,7 +1629,7 @@ export function taxSimBody(f: TaxSimForm): Record<string, unknown> | string {
 export function simAmountRows(amounts: TaxSimAmount[]): { kind: TaxSimKind; label: string; amount: number }[] {
   return amounts
     .filter((a) => a.kind !== 'biz_tax' || a.amount !== 0)
-    .map((a) => ({ kind: a.kind, label: `${TAX_SIM_LABELS[a.kind]}（${a.year} 年${a.basis === 'year' ? '分' : '度'}）`, amount: a.amount }));
+    .map((a) => ({ kind: a.kind, label: `${TAX_SIM_LABELS[a.kind]}（${a.year}年${a.basis === 'year' ? '分' : '度'}）`, amount: a.amount }));
 }
 
 // 「+100万で手取り +62.3万（負担率 37.7%）」。
@@ -1657,7 +1645,7 @@ export function simCompareRows(rows: CtaxCompareRow[], inputClass: number | null
 }
 // year は試算の年（special20 の行を 2 割特例 / 3 割特例で出す）。
 export function ctaxRowLabel(r: CtaxCompareRow, year?: number): string {
-  if (r.mode === 'simplified') return `簡易（第 ${r.simplified_class} 種）`;
+  if (r.mode === 'simplified') return `簡易（第${r.simplified_class}種）`;
   if (r.mode === 'standard') return '本則（概算）';
   return consumptionModeLabel(r.mode, null, year);
 }
@@ -1671,9 +1659,9 @@ export function bestRow(rows: CtaxCompareRow[]): CtaxCompareRow | null {
 
 // 方式が使えない理由。
 export const CTAX_REASON_TEXT: Record<CtaxReason, string> = {
-  special20_expired: `${SPECIAL30_LAST_YEAR} 年分まで`,
-  over_10m: '売上 1,000 万超',
-  over_50m: '売上 5,000 万超',
+  special20_expired: `${SPECIAL30_LAST_YEAR}年分まで`,
+  over_10m: '売上1,000万超',
+  over_50m: '売上5,000万超',
   revenue_missing: '売上が未入力',
 };
 export const ctaxReasonText = (r: CtaxReason) => CTAX_REASON_TEXT[r] ?? r;
@@ -1682,31 +1670,31 @@ export const ctaxReasonText = (r: CtaxReason) => CTAX_REASON_TEXT[r] ?? r;
 export function simWarningText(w: TaxSimWarning, year?: number): string {
   switch (w.kind) {
     case 'consumption_tax_mode_unset':
-      return '消費税の方式が未設定なので、消費税は 0 円で計算しています。';
+      return '消費税の方式が未設定なので、消費税は0円で計算しています。';
     case 'simplified_class_missing':
-      return '簡易課税の事業区分が未選択なので、消費税は 0 円で計算しています。';
+      return '簡易課税の事業区分が未選択なので、消費税は0円で計算しています。';
     case 'revenue_missing':
       return '売上が無いので消費税は計算していません。';
     case 'selected_mode_unavailable':
       // 2 割特例の期限切れはエンジンが消費税を作らない（0 円）。売上の上限超えはその方式のまま計算する。
       return `選んだ方式（${CONSUMPTION_LABELS[w.mode] ?? w.mode}）は使えない条件です（${ctaxReasonText(w.reason)}）。${
-        w.reason === 'special20_expired' ? '消費税は 0 円で計算しています。' : '消費税はその方式のまま計算しています。'
+        w.reason === 'special20_expired' ? '消費税は0円で計算しています。' : '消費税はその方式のまま計算しています。'
       }`;
     case 'mode_defaulted': {
       // 2 割・3 割特例は期限切れか売上 1,000 万超、免税は売上 1,000 万超。
       const why =
         w.from === 'special20' && (year === undefined || year > SPECIAL30_LAST_YEAR)
-          ? `2 割・3 割特例は ${SPECIAL30_LAST_YEAR + 1} 年分から使えないため`
-          : '売上 1,000 万円超のため';
-      return `${why}、${w.to === 'simplified' ? `簡易課税（第 ${w.simplified_class} 種）` : '本則（概算）'}で計算しています。`;
+          ? `2割・3割特例は${SPECIAL30_LAST_YEAR + 1}年分から使えないため`
+          : '売上1,000万円超のため';
+      return `${why}、${w.to === 'simplified' ? `簡易課税（第${w.simplified_class}種）` : '本則（概算）'}で計算しています。`;
     }
     case 'rates_assumed':
-      return `${w.year} 年の税率・料率はまだ無いので、${w.latest} 年の値で計算しています。`;
+      return `${w.year}年の税率・料率はまだ無いので、${w.latest}年の値で計算しています。`;
     default:
       return taxWarningText(w);
   }
 }
-const ASSUMPTION_TEXT: Record<string, string> = { pension_prepay24_as_prepay12: '国民年金の 2 年前納は、1 年前納として計算しています。' };
+const ASSUMPTION_TEXT: Record<string, string> = { pension_prepay24_as_prepay12: '国民年金の2年前納は、1年前納として計算しています。' };
 // 結果の上に 1 行ずつ出す文（警告と、該当する前提。同じ文はまとめる）。
 export function simNotices(r: Pick<TaxSimResponse, 'year' | 'warnings' | 'assumptions'>): string[] {
   return [...new Set([...r.warnings.map((w) => simWarningText(w, r.year)), ...r.assumptions.flatMap((a) => (ASSUMPTION_TEXT[a] ? [ASSUMPTION_TEXT[a]] : []))])];
@@ -1715,12 +1703,11 @@ export function simNotices(r: Pick<TaxSimResponse, 'year' | 'warnings' | 'assump
 // ---- 照合・経費の一覧（docs/cashflow.md §16・§16.1。src/bank/match.ts・src/expenses/summary.ts） ----
 
 export type ReceiptStatus = 'matched' | 'pending_review' | 'candidate' | 'waiting';
-export const RECEIPT_LABELS: Record<ReceiptStatus, string> = { matched: '領収書', pending_review: '確認待ち', candidate: '候補', waiting: '待ち' };
-// 明細の行の右の印。経費でなく未設定で、証憑が紐付いていれば「領収書あり・未タグ」。どれでもなければ出さない。
-export function receiptMark(t: Txn): { kind: ReceiptStatus | 'hint'; label: string } | null {
-  if (t.receipt) return { kind: t.receipt, label: RECEIPT_LABELS[t.receipt] };
-  if (t.tag === 'unset' && t.receipt_hint) return { kind: 'hint', label: '領収書あり・未タグ' };
-  return null;
+export const RECEIPT_LABELS: Record<ReceiptStatus, string> = { matched: '領収書あり', pending_review: '確認待ち', candidate: '候補あり', waiting: '領収書待ち' };
+// 明細の行の領収書の状態。経費は 4 つの状態、それ以外は領収書が紐付いていれば「領収書あり」。todo は手を打つもの（印にする）。
+export function receiptMark(t: Txn): { label: string; todo: boolean } | null {
+  if (t.receipt) return { label: RECEIPT_LABELS[t.receipt], todo: t.receipt !== 'matched' };
+  return t.tag === 'unset' && t.receipt_hint ? { label: RECEIPT_LABELS.matched, todo: false } : null;
 }
 
 // GET /api/bank_txns/:id/matches
@@ -1729,9 +1716,9 @@ export type MatchLink = { bank_txn_id: string; document_id: string; state: strin
 export type MatchCandidate = { document_id: string; score: number; date_diff: number; vendor_match: 0 | 1; document: DocBrief };
 export type Matches = { links: MatchLink[]; candidates: MatchCandidate[] };
 const DOC_DONE = ['approved', 'sent', 'verified'];
-// 証憑の 1 行の文「相手 · 11/3 · 1,234 円」（無い値は飛ばす）と、確認前なら「確認前」。
+// 証憑の 1 行の文「相手・11/3・1,234 円」（無い値は飛ばす）と、確認前なら「確認前」。
 export function docLine(d: DocBrief): string {
-  return [d.vendor || '相手名なし', d.txn_date ? md(d.txn_date) : null, d.amount === null ? null : `${yen(d.amount)} 円`, DOC_DONE.includes(d.status) ? null : '確認前'].filter(Boolean).join(' · ');
+  return [d.vendor || '相手名なし', d.txn_date ? md(d.txn_date) : null, d.amount === null ? null : `${yen(d.amount)}円`, DOC_DONE.includes(d.status) ? null : '確認前'].filter(Boolean).join('・');
 }
 
 // GET /api/expenses
@@ -1752,7 +1739,7 @@ export const expensesUrl = (month: string | null, today = '') => {
   const y = expensesYear(today);
   return `/api/expenses?from=${y.from}&to=${y.to}`;
 };
-export const waitingText = (n: number, amount?: number) => (n > 0 ? `領収書待ち ${n} 件${amount === undefined ? '' : ` / ${yen(amount)} 円`}` : '領収書待ちはありません');
+export const waitingText = (n: number, amount?: number) => (n > 0 ? `領収書待ち ${n}件${amount === undefined ? '' : ` / ${yen(amount)}円`}` : '領収書待ちはありません');
 // 「領収書待ちだけ」なら待ちのある相手だけ。
 export const expenseVendors = (vs: ExpenseVendor[], waitingOnly: boolean) => (waitingOnly ? vs.filter((v) => v.waiting_count > 0) : vs);
 // 相手の行から明細へ移るときの絞り込み（month が null なら直近 12 か月）。「その他」（vendor_key = null）は相手で絞れないので null。
@@ -1760,14 +1747,41 @@ export function vendorFilter(v: ExpenseVendor, month: string | null, waitingOnly
   if (v.vendor_key === null) return null;
   return { ...(month ? { period: 'month' as const, month } : { period: 'year' as const }), tag: 'business', side: 'expense', excluded: '0', vendorKey: v.vendor_key, vendorLabel: v.label, ...(waitingOnly ? { receipt: 'waiting' as const } : {}) };
 }
-// 「未設定だけ」に切り替えたときの絞り込み。未設定の明細には receipt が無いので、経費の絞り込み（receipt・vendor_key・excluded・side）も外す。
-export const toggleUnset = (f: TxnFilter): TxnFilter =>
-  f.tag === 'unset' ? { ...f, tag: '' } : { ...f, tag: 'unset', side: undefined, excluded: undefined, vendorKey: undefined, vendorLabel: undefined, receipt: undefined };
-// 経費の一覧から来た絞り込みの見出し「経費 · 相手 · 待ちだけ」。経費の絞り込みでなければ null。
+// 明細の上の 4 つの絞り込み。期間・口座・カテゴリ・検索は変えずに、タグと経費の条件だけを差し替える。件数を数えるときも同じ関数で作る。
+export type Quick = 'all' | 'unset' | 'expense' | 'waiting';
+export const QUICK_LABELS: Record<Quick, string> = { all: 'すべて', unset: '未設定', expense: '経費', waiting: '領収書待ち' };
+export const QUICKS = Object.keys(QUICK_LABELS) as Quick[];
+export function quickFilter(f: TxnFilter, k: Quick): TxnFilter {
+  const base: TxnFilter = { ...f, tag: '', side: undefined, excluded: undefined, vendorKey: undefined, vendorLabel: undefined, receipt: undefined, pillLabel: undefined };
+  if (k === 'all') return base;
+  if (k === 'unset') return { ...base, tag: 'unset' };
+  return { ...base, tag: 'business', side: 'expense', excluded: '0', ...(k === 'waiting' ? { receipt: 'waiting' as const } : {}) };
+}
+// 今の絞り込みが 4 つのどれか（相手・分析から来た条件などで、どれでもなければ null）。
+export function quickOf(f: TxnFilter): Quick | null {
+  if (f.vendorKey || f.pillLabel) return null;
+  const same = (g: TxnFilter) => f.tag === g.tag && f.side === g.side && f.receipt === g.receipt && (f.excluded ?? '') === (g.excluded ?? '');
+  return QUICKS.find((k) => same(quickFilter(f, k))) ?? null;
+}
+
+// ---- 明細の編集欄 ----
+
+export type EditDraft = { tag: Tag; category: string | null; rule: boolean };
+export const draftOfTxn = (t: Txn): EditDraft => ({ tag: t.tag, category: t.category, rule: false });
+export const sameDraft = (a: EditDraft, b: EditDraft) => a.tag === b.tag && a.category === b.category && a.rule === b.rule;
+// 保存に足りないもの（主ボタンの文言と、移る先の欄）。揃っていれば null。
+export function draftGuide(d: EditDraft): { text: string; field: 'tag' | 'category' } | null {
+  if (d.tag === 'unset') return { text: '事業か私用を選んでください', field: 'tag' };
+  return d.category === null ? { text: 'カテゴリを選んでください', field: 'category' } : null;
+}
+export const saveFailText = (status: number, body?: unknown) =>
+  status === 0 ? '明細を保存できませんでした。通信環境を確認してもう一度保存してください。' : `明細を保存できませんでした。${failText(status, body).replace('処理できませんでした。', '')}`;
+
+// 経費の一覧から来た絞り込みの見出し「経費・相手・待ちだけ」。経費の絞り込みでなければ null。
 export function expenseFilterText(f: TxnFilter): string | null {
   if (!f.vendorKey && !f.receipt && !f.side && !f.excluded) return null;
   if (f.pillLabel) return f.pillLabel;
-  return ['経費', f.vendorLabel || f.vendorKey || null, f.receipt ? `${f.receipt === 'waiting' ? '領収書待ち' : RECEIPT_LABELS[f.receipt]}だけ` : null].filter(Boolean).join(' · ');
+  return ['経費', f.vendorLabel || f.vendorKey || null, f.receipt ? `${RECEIPT_LABELS[f.receipt]}だけ` : null].filter(Boolean).join('・');
 }
 // 紐付け・解除の後に読み直した照合（GET /api/bank_txns/:id/matches）で行の receipt・receipt_hint を差し替える（match.ts と同じ決め方）。
 // receipt の無い明細（経費でない・古いサーバー）は receipt_hint だけ。
@@ -1789,7 +1803,7 @@ export function applyMatches(t: Txn, m: Matches): Txn {
 // シートの「証憑」の段の 1 行（mail_hint）。「注文 #… の確認メールあり（11/3、example.com）→ …」。
 export function mailHintText(h: MailHint): string {
   const meta = [h.received_on ? md(h.received_on) : null, h.from_domain].filter(Boolean).join('、');
-  return `${h.order_ref ? `注文 #${h.order_ref} の` : '注文の'}確認メールあり${meta ? `（${meta}）` : ''}→ 注文履歴から領収書を保存して共有シートで入れてください`;
+  return `${h.order_ref ? `注文 #${h.order_ref}の` : '注文の'}確認メールあり${meta ? `（${meta}）` : ''}→ 注文履歴から領収書を保存して共有シートで入れてください`;
 }
 // 紐付けの警告（POST /api/bank_txns/:id/matches の warnings。拒否はされない）。
 export const MATCH_WARNINGS: Record<string, string> = { amount_mismatch: '金額が明細と違います', date_out_of_window: '日付が離れています' };
@@ -1823,11 +1837,10 @@ export const MAIL_ERROR_LABELS: Record<NonNullable<MailMessage['error_reason']>,
 export const MAIL_ATTACHMENT_LABELS: Record<MailAttachmentResult, string> = { ingested: '取り込み済み', duplicate: '取り込み済み（重複）', unsupported: '未対応の形式', too_large: '大きすぎる' };
 // 要対応の件数の合計。取り込みが無効（enabled = false）か、読めなければ 0（何も出さない）。
 export const mailAttention = (s: MailStatus | null | undefined) => (s?.enabled ? s.accounts.reduce((n, a) => n + a.attention_count, 0) : 0);
-export const mailAttentionText = (n: number) => `メールの要対応 ${n} 件`;
 // 行の状態の文。error は理由と試した回数（「取得に失敗（3 回）」）。
 export function mailStateText(m: MailMessage): string {
   if (m.state !== 'error') return MAIL_STATE_LABELS[m.state];
-  return `${m.error_reason ? MAIL_ERROR_LABELS[m.error_reason] : MAIL_STATE_LABELS.error}（${m.attempts} 回）`;
+  return `${m.error_reason ? MAIL_ERROR_LABELS[m.error_reason] : MAIL_STATE_LABELS.error}（${m.attempts}回）`;
 }
 // 添付の 1 行「invoice.pdf: 未対応の形式」。
 export const mailAttachmentText = (a: MailAttachment) => `${a.filename || '名前なし'}: ${MAIL_ATTACHMENT_LABELS[a.result] ?? a.result}`;
@@ -1836,5 +1849,5 @@ export function mailSyncText(status: number, body: unknown): string {
   if (status === 409) return 'メールの取り込みは無効です（config.toml の [mail] enabled）。';
   if (status !== 200) return failText(status, body);
   const accounts = (body as { accounts?: { created?: boolean }[] } | null)?.accounts ?? [];
-  return accounts.some((a) => a.created === true) ? '取り込みを始めました。しばらくしてから読み直してください。' : '実行中か、10 分以内に実行済みです。';
+  return accounts.some((a) => a.created === true) ? '取り込みを始めました。しばらくしてから読み直してください。' : '実行中か、10分以内に実行済みです。';
 }

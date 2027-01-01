@@ -11,31 +11,29 @@ import { ScreenHead } from '../ui/Head.tsx';
 import type { Go } from '../nav/route.ts';
 import { MonthBar } from './Monthly.tsx';
 
-function VendorRow({ v, cats, onOpen }: { v: ExpenseVendor; cats: Categories | null; onOpen: (() => void) | null }) {
+// 待ちだけで絞っている間は、全部の行に付く「待ち」の印を平文にする。
+function VendorRow({ v, cats, waitingOnly, onOpen }: { v: ExpenseVendor; cats: Categories | null; waitingOnly: boolean; onOpen: (() => void) | null }) {
   const body = (
     <>
-      <span class="m-nav-text">
-        <span class="m-txn-top">
-          <span class="m-txn-name">{v.label}</span>
-          <span class="m-amt">{yen(v.amount)}</span>
-        </span>
-        <span class="m-txn-meta">
-          <span>{v.count} 件</span>
-          {v.category && <span class="m-cat">{categoryLabel(cats, v.category)}</span>}
-          {v.waiting_count > 0 && <span class="m-rc m-rc-waiting">待ち {v.waiting_count}</span>}
+      <span class="menu-text">
+        <span class="line-name">{v.label}</span>
+        <span class="sub">
+          {v.count}件{v.category ? `・${categoryLabel(cats, v.category)}` : ''}
         </span>
       </span>
-      {onOpen && <Icon name="next" size={18} class="m-chev" />}
+      {v.waiting_count > 0 && (waitingOnly ? v.waiting_count !== v.count && <span class="sub">待ち {v.waiting_count}件</span> : <span class="badge">領収書待ち {v.waiting_count}件</span>)}
+      <span class="amount">{yen(v.amount)}</span>
+      {onOpen && <Icon name="next" size={18} />}
     </>
   );
   return (
     <li>
       {onOpen ? (
-        <button type="button" class="m-nav-row" onClick={onOpen}>
+        <button type="button" class="menu-row" onClick={onOpen}>
           {body}
         </button>
       ) : (
-        <div class="m-nav-row">{body}</div>
+        <div class="menu-row">{body}</div>
       )}
     </li>
   );
@@ -44,10 +42,10 @@ function VendorRow({ v, cats, onOpen }: { v: ExpenseVendor; cats: Categories | n
 // 直近 12 か月で開いているときの上の帯（月の切り替えの代わり）。
 export function YearBar({ from, to, onMonth }: { from: string; to: string; onMonth: () => void }) {
   return (
-    <div class="m-monthbar">
-      <div class="m-monthbar-label">
-        <b>直近 12 か月</b>
-        <span class="m-sub">
+    <div class="monthbar">
+      <div class="monthbar-label">
+        <b>直近12か月</b>
+        <span class="sub">
           {from}〜{to}
         </span>
       </div>
@@ -78,40 +76,25 @@ export function ExpensesView({
   const rows = expenseVendors(data.vendors, waitingOnly);
   return (
     <>
-      <section class="m-tiles3" aria-label={month ? `${Number(month.slice(5, 7))} 月の経費` : '直近 12 か月の経費'}>
-        <div class="m-tile3">
-          <span class="k-out">経費</span>
-          <b>{yen(t.amount)}</b>
-        </div>
-        <div class="m-tile3">
-          <span>件数</span>
-          <b>{t.count} 件</b>
-        </div>
-        <div class="m-tile3">
-          <span>領収書待ち</span>
-          <b>{t.waiting_count} 件</b>
-          <span class="m-sub13">{yen(t.waiting_amount)} 円</span>
-        </div>
+      <section class="panel" aria-label={month ? `${Number(month.slice(5, 7))}月の経費` : '直近12か月の経費'}>
+        <p class="sub">経費・{t.count}件</p>
+        <p class="lead num">{yen(t.amount)}円</p>
+        <p class="sub num">{waitingText(t.waiting_count, t.waiting_amount)}</p>
       </section>
-      <div class="m-pills">
-        <button type="button" class="chip" aria-pressed={waitingOnly} onClick={() => onWaiting(!waitingOnly)}>
-          領収書待ちだけ（{t.waiting_count}）
-        </button>
-      </div>
-      <section class="m-card m-pad12 m-gap6" aria-labelledby="m-vendors">
-        <div class="m-row">
-          <h2 id="m-vendors" class="m-h2">
-            相手ごと
-          </h2>
-          <span class="m-sub">押すと明細</span>
+      <section class="panel" aria-labelledby="m-vendors">
+        <div class="row">
+          <h2 id="m-vendors">取引先ごと</h2>
+          <button type="button" class="chip" aria-pressed={waitingOnly} onClick={() => onWaiting(!waitingOnly)}>
+            領収書待ちだけ
+          </button>
         </div>
         {rows.length === 0 ? (
-          <p class="m-empty">{waitingOnly ? waitingText(0) : 'この月の経費はありません。'}</p>
+          <p class="empty">{waitingOnly ? '領収書待ちの経費はありません。' : 'この期間の経費はありません。事業に分類した支出がここに並びます。'}</p>
         ) : (
-          <ul class="m-ledger">
+          <ul class="menu menu-flat">
             {rows.map((v) => {
               const f = vendorFilter(v, month, waitingOnly);
-              return <VendorRow key={v.vendor_key ?? ''} v={v} cats={cats} onOpen={f ? () => onTxns(f) : null} />;
+              return <VendorRow key={v.vendor_key ?? ''} v={v} cats={cats} waitingOnly={waitingOnly} onOpen={f ? () => onTxns(f) : null} />;
             })}
           </ul>
         )}
@@ -147,12 +130,12 @@ export function Expenses({ today, cats, initialWaiting, onBack, go }: { today: s
       ) : (
         <YearBar from={y.from} to={y.to} onMonth={() => setMonth(cur)} />
       )}
-      <div class="m-main">
-        {msg && <p class="m-msg">{msg}</p>}
+      <div class="screen">
+        {msg && <p class="msg">{msg}</p>}
         {data ? (
           <ExpensesView data={data} month={month} cats={cats} waitingOnly={waitingOnly} onWaiting={setWaitingOnly} onTxns={(filter) => go('txns', { filter })} />
         ) : (
-          !msg && <p class="m-empty">読み込み中…</p>
+          !msg && <p class="empty">読み込み中…</p>
         )}
       </div>
     </>

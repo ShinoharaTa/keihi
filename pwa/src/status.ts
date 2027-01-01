@@ -12,7 +12,7 @@ export function backupWarning(b: BackupStatus | undefined, now: Date): string | 
   const parts: string[] = [];
   const last = b.last_success_at ? Date.parse(b.last_success_at) : Number.NaN;
   if (Number.isNaN(last)) parts.push('バックアップがまだ一度も成功していません。');
-  else if (now.getTime() - last > BACKUP_MAX_AGE_MS) parts.push(`最後のバックアップが ${b.last_success_at!.slice(0, 10)} から止まっています。`);
+  else if (now.getTime() - last > BACKUP_MAX_AGE_MS) parts.push(`最後のバックアップが${b.last_success_at!.slice(0, 10)}から止まっています。`);
   if (b.last_drill && !b.last_drill.ok) parts.push('復元の確認（drill）が失敗しています。');
   return parts.length ? `${parts.join('')}サーバーを確認してください。` : null;
 }

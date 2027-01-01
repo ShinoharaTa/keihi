@@ -58,6 +58,21 @@ export class FakeNode {
   setAttribute(k: string, v: unknown) {
     this.attrs.set(k, String(v));
   }
+  getAttribute(k: string) {
+    return this.attrs.get(k) ?? null;
+  }
+  get isConnected(): boolean {
+    return this.parentNode !== null;
+  }
+  get offsetParent() {
+    return this.parentNode;
+  }
+  closest() {
+    return null;
+  }
+  matches() {
+    return false;
+  }
   removeAttribute(k: string) {
     this.attrs.delete(k);
   }

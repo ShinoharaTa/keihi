@@ -81,7 +81,7 @@ const months12 = Array.from({ length: 12 }, (_, i) => addMonth('2025-12', i));
 const ms: MonthlySummary[] = months12.map((m) => summary(m, m === '2026-11' ? nov : base));
 
 describe('分析の純関数（aggregate.ts）', () => {
-  test('期間の最初の月・ラベル・前後（四半期は 1〜3・4〜6・7〜9・10〜12 月、年は暦年）', () => {
+  test('期間の最初の月・ラベル・前後（四半期は1〜3・4〜6・7〜9・10〜12月、年は暦年）', () => {
     assert.equal(periodStart('month', '2026-11'), '2026-11');
     assert.deepEqual(['2026-01', '2026-03', '2026-04', '2026-09', '2026-10', '2026-12'].map((m) => periodStart('quarter', m)), ['2026-01', '2026-01', '2026-04', '2026-07', '2026-10', '2026-10']);
     assert.equal(periodStart('year', '2026-11'), '2026-01');
@@ -89,10 +89,10 @@ describe('分析の純関数（aggregate.ts）', () => {
     assert.equal(periodMonths('year', '2026-01').length, 12);
     assert.equal(shiftPeriod('quarter', '2026-01', -1), '2025-10');
     assert.equal(shiftPeriod('year', '2026-01', 1), '2027-01');
-    assert.deepEqual([periodLabel('month', '2026-11'), periodLabel('quarter', '2026-10'), periodLabel('year', '2026-01')], ['2026 年 11 月', '2026 年 10〜12 月', '2026 年']);
+    assert.deepEqual([periodLabel('month', '2026-11'), periodLabel('quarter', '2026-10'), periodLabel('year', '2026-01')], ['2026年 11月', '2026年 10〜12月', '2026年']);
   });
 
-  test('読む範囲: 推移 12 本分（年は 3 本）、今月より先は読まない。どれも 36 か月以内', () => {
+  test('読む範囲: 推移 12本分（年は3本）、今月より先は読まない。どれも 36か月以内', () => {
     assert.deepEqual(fetchRange('month', '2026-11', TODAY), { from: '2025-12', to: '2026-11' });
     assert.deepEqual(fetchRange('quarter', '2026-10', TODAY), { from: '2024-01', to: '2026-11' });
     assert.deepEqual(fetchRange('year', '2026-01', TODAY), { from: '2024-01', to: '2026-11' });
@@ -110,7 +110,7 @@ describe('分析の純関数（aggregate.ts）', () => {
 
   test('束ね: 月 / 四半期 / 年。月をまたいで足し、並びは tag → カテゴリの固定順 → 未分類最後。過去の期間で月が欠けたら「（一部）」、今期は付けない', () => {
     const m = slice(ms, 'month', '2026-11', CUR, cats);
-    assert.equal(m.label, '2026 年 11 月');
+    assert.equal(m.label, '2026年 11月');
     assert.equal(m.partial, false);
     assert.deepEqual(m.rows.map((r) => [r.tag, r.category]), [
       ['business', 'telecom'],
@@ -126,13 +126,13 @@ describe('分析の純関数（aggregate.ts）', () => {
     assert.equal(q.partial, false);
     assert.deepEqual(q.rows.find((r) => r.tag === 'private' && r.category === 'food'), { tag: 'private', category: 'food', income: 0, expense: 120000, income_count: 0, expense_count: 36 });
     // 今期（今四半期・今年）は 12 月が無くても付けない。過去の 2025 年は 12 月だけなので付ける。
-    assert.equal(slice(ms, 'quarter', '2026-10', CUR, cats).label, '2026 年 10〜12 月');
-    assert.equal(slice(ms, 'year', '2026-01', CUR, cats).label, '2026 年');
-    assert.equal(slice(ms, 'year', '2025-01', CUR, cats).label, '2025 年（一部）');
-    assert.equal(slice(ms, 'quarter', '2025-10', CUR, cats).label, '2025 年 10〜12 月（一部）');
+    assert.equal(slice(ms, 'quarter', '2026-10', CUR, cats).label, '2026年 10〜12月');
+    assert.equal(slice(ms, 'year', '2026-01', CUR, cats).label, '2026年');
+    assert.equal(slice(ms, 'year', '2025-01', CUR, cats).label, '2025年（一部）');
+    assert.equal(slice(ms, 'quarter', '2025-10', CUR, cats).label, '2025年 10〜12月（一部）');
     assert.equal(slice(ms, 'quarter', '2026-07', CUR, cats).partial, false);
     // 今月より前で読めていない月がある過去の期間は付ける（今月が 12 月より後なら 2026 年 10〜12 月も過去）
-    assert.equal(slice(ms, 'quarter', '2026-10', '2027-01', cats).label, '2026 年 10〜12 月（一部）');
+    assert.equal(slice(ms, 'quarter', '2026-10', '2027-01', cats).label, '2026年 10〜12月（一部）');
     const y = slice(ms, 'year', '2026-01', CUR, cats);
     assert.equal(totals(y.rows).expense, 10 * 69000 + 169000);
     // by_tag_category の無い古いサーバーの月は空
@@ -163,7 +163,7 @@ describe('分析の純関数（aggregate.ts）', () => {
     assert.equal(trend(ms, 'month', '2026-11', 'expense', CUR, 'unset', cats).at(-1)!.amount, 4000);
     const q = trend(ms, 'quarter', '2026-10', 'expense', CUR, '', cats);
     assert.equal(q.length, 12);
-    assert.equal(q.filter((b) => b.amount > 0).length, 5, 'データのあるのは 2025 年 10〜12 月（12 月だけ）と 2026 年の各四半期');
+    assert.equal(q.filter((b) => b.amount > 0).length, 5, 'データのあるのは2025年 10〜12月（12月だけ）と 2026年の各四半期');
     assert.deepEqual(q.slice(-5).map((b) => [b.short, b.partial]), [['10-12月', true], ['1-3月', false], ['4-6月', false], ['7-9月', false], ['10-12月', false]]);
     const y = trend(ms, 'year', '2026-01', 'expense', CUR, '', cats);
     assert.deepEqual(y.map((b) => [b.short, b.partial, b.amount]), [['2024年', true, 0], ['2025年', true, 69000], ['2026年', false, 10 * 69000 + 169000]]);
@@ -197,9 +197,9 @@ describe('分析の純関数（aggregate.ts）', () => {
     assert.deepEqual(pickCell(s.rows, { start: '2026-11', category: 'food' }, 'expense'), { amount: 45000, count: 14 });
     assert.deepEqual(pickCell(s.rows, { start: '2026-11', tag: 'unset' }, 'expense'), { amount: 4000, count: 2 });
     const m = txnsFilter('month', { start: '2026-11', category: null, tag: 'business' }, 'expense');
-    assert.deepEqual(m, { period: 'month', month: '2026-11', tag: 'business', category: 'none', side: 'expense', excluded: '0', pillLabel: '分析 · 支出' });
+    assert.deepEqual(m, { period: 'month', month: '2026-11', tag: 'business', category: 'none', side: 'expense', excluded: '0', pillLabel: '分析・支出' });
     const q = txnsFilter('quarter', { start: '2026-07', category: 'food' }, 'income');
-    assert.deepEqual(q, { period: 'range', range: { from: '2026-07-01', to: '2026-09-30' }, rangeLabel: '2026 年 7〜9 月', tag: '', category: 'food', side: 'income', excluded: '0', pillLabel: '分析 · 収入' });
+    assert.deepEqual(q, { period: 'range', range: { from: '2026-07-01', to: '2026-09-30' }, rangeLabel: '2026年 7〜9月', tag: '', category: 'food', side: 'income', excluded: '0', pillLabel: '分析・収入' });
     // 「もっと見る」の失敗は cursor と読んだ分を残して再試行できる。最初の 1 ページの失敗は空で「もっと見る」なし
     assert.deepEqual(drillFailed({ items: ['a', 'b'] }, 'CUR', 'x'), { items: ['a', 'b'], more: true, loading: false, msg: 'x', cursor: 'CUR' });
     assert.deepEqual(drillFailed({ items: ['a'] }, null, 'x'), { items: [], more: false, loading: false, msg: 'x', cursor: null });
@@ -207,7 +207,7 @@ describe('分析の純関数（aggregate.ts）', () => {
     assert.equal(txnsUrl({ ...emptyFilter(), ...q }, TODAY, null), '/api/bank_txns?limit=50&from=2026-07-01&to=2026-09-30&category=food&side=income&excluded=0');
   });
 
-  test('色: 「その他」の既定（0）は食費と同じ青でなく灰色。利用者が選んだ色（1〜11）はそのまま、他のカテゴリの 0 は青のまま', () => {
+  test('色: 「その他」の既定（0）は食費と同じ青でなく灰色。利用者が選んだ色（1〜11）はそのまま、他のカテゴリの 0は青のまま', () => {
     const at = (color: number) => ({ items: [{ id: 'food', label: '食費', color: 0 }, { id: 'other', label: 'その他', color }], uncategorized_label: '未分類' });
     assert.equal(categoryColor(at(0), 'food'), 'k-0');
     assert.equal(categoryColor(at(0), 'other'), 'k-other');
@@ -265,13 +265,13 @@ describe('SSR スナップショット（分析）', () => {
   const cross = crossTable(s.rows, 'expense', cats);
   const bars = trend(ms, 'month', '2026-11', 'expense', CUR, '', cats);
   // aria-label の「カテゴリ 列 金額 円 n 件」を取り出す。
-  const cellsOf = (out: string) => [...out.matchAll(/aria-label="(\S+) (計|事業|私用|未設定) ([\d,]+) 円 (\d+) 件[ 。]/g)].map((m) => `${m[1]}|${m[2]}|${m[3]}|${m[4]}`);
+  const cellsOf = (out: string) => [...out.matchAll(/aria-label="(\S+) (計|事業|私用|未設定) ([\d,]+)円 (\d+)件[ 。]/g)].map((m) => `${m[1]}|${m[2]}|${m[3]}|${m[4]}`);
 
-  test('クロス表: PC は 4 列の表、スマホは 4 つの切替それぞれで PC の列と同じ値', async (t) => {
+  test('クロス表: PC は 4 列の表、スマホは4つの切替それぞれで PC の列と同じ値', async (t) => {
     const m = await load('/src/money/analysis/parts.tsx');
     const props = { cross, start: '2026-11', side: 'expense', cats, col: 'all', selected: null, onCol: noop, onPick: noop };
     const pc = html(m.CrossTable!, { ...props, wide: true });
-    assert.match(pc, /<table class="m-an-table">/);
+    assert.match(pc, /<table class="an-table">/);
     assert.match(pc, /<th scope="col">事業<\/th><th scope="col">私用<\/th><th scope="col">未設定<\/th><th scope="col">計<\/th>/);
     const pcCells = cellsOf(pc);
     assert.equal(pcCells.length, cross.rows.reduce((n, r) => n + COLS.filter((k) => r.cells[k].amount > 0).length, 0) + COLS.filter((k) => cross.total[k].amount > 0).length);
@@ -284,7 +284,7 @@ describe('SSR スナップショット（分析）', () => {
       assert.deepEqual(cellsOf(phone), want, `${COL_LABELS[col]}の列`);
       assert.ok(want.length > 0);
     }
-    assert.ok(pc.includes('>45,000<') && pc.includes('>14 件<'));
+    assert.ok(pc.includes('>45,000<') && pc.includes('>14件<'));
     t.assert.snapshot(lines([pc, ...phones].join('\n')));
   });
 
@@ -310,7 +310,7 @@ describe('SSR スナップショット（分析）', () => {
       view: { totals: totals(s.rows), bars, cross },
       msg: '',
       pick,
-      pickTitle: '2026 年 11 月 · 食費 · 私用 · 支出',
+      pickTitle: '2026年 11月・食費・私用・支出',
       pickCell: pickCell(s.rows, pick, 'expense'),
       drill,
       filterOpen: false,
@@ -328,17 +328,17 @@ describe('SSR スナップショット（分析）', () => {
     const phone = html(m.AnalysisView!, { ...props, wide: false });
     const pc = html(m.AnalysisView!, { ...props, wide: true });
     for (const out of [phone, pc]) {
-      for (const v of ['>301,000<', '>169,000<', '>132,000<', '支出 23 件', '>−1,200<', '>−800<', '>42,000<', '集計 13 件', '明細で開く', 'もっと見る', '2026 年 11 月 · 食費 · 私用 · 支出']) assert.ok(out.includes(v), v);
-      assert.equal((out.match(/role="button"/g) ?? []).length, 12, '推移の棒 12 本が押せる');
+      for (const v of ['>+301,000<', '>−169,000<', '>+132,000円<', '支出 23件', '>−1,200<', '>−800<', '42,000', '集計 13件', '明細で開く', 'もっと見る', '2026年 11月・食費・私用・支出']) assert.ok(out.includes(v), v);
+      assert.equal((out.match(/role="button"/g) ?? []).length, 12, '推移の棒 12本が押せる');
     }
-    assert.match(pc, /class="m-an-cols"/);
-    assert.match(pc, /class="m-card m-pad12 m-gap8 m-an-drill"/);
-    assert.doesNotMatch(pc, /m-sheet/);
-    assert.match(phone, /<div class="m-an-band">/);
-    assert.match(phone, /<div class="m-an-scroll"><svg class="m-svg m-an-trend"/);
-    assert.match(phone, /class="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-an-drill"/);
+    assert.match(pc, /class="an-cols"/);
+    assert.match(pc, /class="panel an-drill"/);
+    assert.doesNotMatch(pc, /class="sheet"/);
+    assert.match(phone, /<div class="an-band">/);
+    assert.match(phone, /<div class="an-scroll"><svg class="chart"/);
+    assert.match(phone, /class="sheet" role="dialog"/);
     const filter = html(m.AnalysisView!, { ...props, wide: false, pick: null, drill: null, pickCell: null, pickTitle: null, filterOpen: true });
-    assert.match(filter, /aria-labelledby="m-an-filter"/);
+    assert.match(filter, /class="sheet" role="dialog"/);
     assert.match(filter, /aria-label="収支"/);
     const pcEmpty = html(m.AnalysisView!, { ...props, wide: true, pick: null, drill: null, pickCell: null, pickTitle: null });
     assert.match(pcEmpty, /推移の棒か表のセルを押すと、ここに明細が出ます。/);
@@ -383,7 +383,7 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
     onArchivedOpen: noop,
   };
 
-  test('並べ替えは隣と sort_order を入れ替える 2 件（同じ値なら動かす側を 1 つずらす。端は何もしない）', async () => {
+  test('並べ替えは隣と sort_order を入れ替える 2件（同じ値なら動かす側を1つずらす。端は何もしない）', async () => {
     const m = await load('/src/money/analysis/Categories.tsx');
     const items = ledger.items.filter((c) => !c.archived);
     assert.deepEqual(m.swapOrders(items, 'daily', -1), [
@@ -403,20 +403,20 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
     const m = await load('/src/money/analysis/Categories.tsx');
     const phone = html(m.CategoriesView, { ...props, wide: false });
     const pc = html(m.CategoriesView, { ...props, wide: true });
-    const ROW = (archive: boolean) => ['上へ', '下へ', '名前を変更', '色', ...(archive ? ['アーカイブ'] : [])];
+    const ROW = (archive: boolean) => ['↑', '↓', '名前を変更', '色', ...(archive ? ['アーカイブ'] : [])];
     const WANT = ['追加', ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(false), 'アーカイブ済み（1）', '戻す'];
     for (const out of [phone, pc]) {
       assert.deepEqual(buttonTexts(out), WANT);
       assert.match(out, /使っているカテゴリ（6）/);
-      assert.equal((out.match(/class="m-badge m-catman-std">標準</g) ?? []).length, 6, '標準の印（builtin）。ペットには出さない');
-      assert.match(out, /<span class="m-dot k-5" aria-hidden="true"><\/span><b>ペット<\/b>/);
+      assert.equal((out.match(/class="sub">標準</g) ?? []).length, 6, '標準の印（builtin）。ペットには出さない');
+      assert.match(out, /<span class="dot k-5" aria-hidden="true"><\/span><b>ペット<\/b>/);
       assert.match(out, /aria-label="食費を上へ" disabled>/);
       assert.match(out, /aria-label="その他を下へ" disabled>/);
       assert.match(out, /aria-expanded="true" aria-controls="m-catman-archived">アーカイブ済み（1）/);
       assert.match(out, /<b>車<\/b>/);
     }
-    assert.match(phone, /^<div class="m-main m-catman">/);
-    assert.match(pc, /^<div class="m-main m-catman m-catman-wide">/);
+    assert.match(phone, /^<div class="screen">/);
+    assert.match(pc, /^<div class="screen">/);
     const closed = html(m.CategoriesView, { ...props, wide: false, archivedOpen: false });
     assert.doesNotMatch(closed, /<b>車<\/b>/);
     t.assert.snapshot(lines([phone, pc].join('\n')));
@@ -432,12 +432,12 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
     ] as const) {
       const pair = [false, true].map((wide) => html(m.CategoriesView, { ...props, wide, archivedOpen: false, edit }));
       for (const out of pair) {
-        assert.match(out, new RegExp(`<h2 id="m-catman-edit">${title.replace(/[()（）]/g, '.')}</h2>`));
+        assert.match(out, new RegExp(`<h2>${title.replace(/[()（）]/g, '.')}</h2>`));
         assert.equal(/id="m-catman-form-label"/.test(out), fields.label, `${title}: 名前`);
         assert.equal(/aria-label="色 1"/.test(out), fields.color, `${title}: 色`);
         assert.match(out, new RegExp(`<button type="submit" class="btn btn-primary">${fields.submit}</button>`));
       }
-      assert.equal(pair[0]!.replace('m-catman m-catman-wide', 'm-catman'), pair[1]!.replace('m-catman m-catman-wide', 'm-catman'));
+      assert.equal(pair[0]!, pair[1]!);
       outs.push(pair[0]!);
     }
     t.assert.snapshot(lines(outs.join('\n')));

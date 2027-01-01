@@ -8,55 +8,47 @@ import { ScreenHead } from '../ui/Head.tsx';
 
 function MailRow({ m, today }: { m: MailMessage; today: string }) {
   return (
-    <li>
-      <div class="m-nav-row">
-        <span class="m-nav-text">
-          <span class="m-txn-top">
-            <span class="m-txn-name">{m.subject || '件名なし'}</span>
-          </span>
-          <span class="m-txn-meta">
-            <span>{m.received_on ? dateShort(m.received_on, today) : '日付なし'}</span>
-            <span>{m.from_domain || '送信元なし'}</span>
-            <span class="m-rc m-rc-waiting">{mailStateText(m)}</span>
-          </span>
-          {m.attachments.map((a, i) => (
-            <span key={i} class="m-nav-sub">
-              {mailAttachmentText(a)}
-            </span>
-          ))}
+    <li class="menu-row">
+      <span class="menu-text">
+        <span class="line-name">{m.subject || '件名なし'}</span>
+        <span class="sub">
+          {m.received_on ? dateShort(m.received_on, today) : '日付なし'}・{m.from_domain || '送信元なし'}
         </span>
-      </div>
+        {m.attachments.map((a, i) => (
+          <span key={i} class="sub">
+            {mailAttachmentText(a)}
+          </span>
+        ))}
+      </span>
+      {/* 一覧そのものが要対応なので、印にはしない */}
+      <span class="sub">{mailStateText(m)}</span>
     </li>
   );
 }
 
 export function MailView({ page, today, busy, onSync }: { page: MailPage; today: string; busy: boolean; onSync: () => void }) {
   return (
-    <>
-      <div class="m-pills">
+    <section class="panel" aria-labelledby="m-mail">
+      <div class="row">
+        <h2 id="m-mail">
+          要対応のメール {page.items.length}
+          {page.next_cursor ? '+' : ''}件
+        </h2>
         <button type="button" class="btn" disabled={busy} onClick={onSync}>
           今すぐ取り込む
         </button>
       </div>
-      <section class="m-card m-pad12 m-gap6" aria-labelledby="m-mail">
-        <div class="m-row">
-          <h2 id="m-mail" class="m-h2">
-            要対応のメール
-          </h2>
-          <span class="m-sub">{page.items.length}{page.next_cursor ? '+' : ''} 件</span>
-        </div>
-        {page.items.length === 0 ? (
-          <p class="m-empty">要対応のメールはありません。</p>
-        ) : (
-          <ul class="m-ledger">
-            {page.items.map((m) => (
-              <MailRow key={m.id} m={m} today={today} />
-            ))}
-          </ul>
-        )}
-        {page.next_cursor && <p class="m-note">新しい順に {page.items.length} 件だけ出しています。</p>}
-      </section>
-    </>
+      {page.items.length === 0 ? (
+        <p class="empty">要対応のメールはありません。</p>
+      ) : (
+        <ul class="menu menu-flat">
+          {page.items.map((m) => (
+            <MailRow key={m.id} m={m} today={today} />
+          ))}
+        </ul>
+      )}
+      {page.next_cursor && <p class="sub">新しい順に{page.items.length}件だけ表示しています。</p>}
+    </section>
   );
 }
 
@@ -88,13 +80,13 @@ export function Mail({ today, onBack }: { today: string; onBack: () => void }) {
   return (
     <>
       <ScreenHead title="メール" onBack={onBack} />
-      <div class="m-main">
+      <div class="screen">
         {msg && (
-          <p class="m-msg" role="status">
+          <p class="msg" role="status">
             {msg}
           </p>
         )}
-        {page ? <MailView page={page} today={today} busy={busy} onSync={() => void sync()} /> : !msg && <p class="m-empty">読み込み中…</p>}
+        {page ? <MailView page={page} today={today} busy={busy} onSync={() => void sync()} /> : !msg && <p class="empty">読み込み中…</p>}
       </div>
     </>
   );

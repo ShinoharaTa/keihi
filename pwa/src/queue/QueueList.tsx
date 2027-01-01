@@ -29,7 +29,7 @@ function Row({ item, today, onSave, onRemove }: { item: QueueItem } & Pick<Props
   return (
     <li class="item">
       <div class="item-head">
-        <span class={item.state === 'pending' ? 'sub nowrap' : 'badge badge-warn'}>{STATE_TEXT[item.state]}</span>
+        <span class={item.state === 'pending' ? 'sub nowrap' : 'badge'}>{STATE_TEXT[item.state]}</span>
         <span class="item-name">{item.name}</span>
       </div>
       {item.lastError && <p class="msg">{reasonText(item.lastError)}</p>}
