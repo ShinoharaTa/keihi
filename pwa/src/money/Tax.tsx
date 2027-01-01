@@ -285,7 +285,7 @@ export function TaxForm({
           保存して再計算
         </button>
         <button type="button" class="m-btn" disabled={busy || !dirty} onClick={onReset}>
-          やめる
+          変更を戻す
         </button>
       </div>
     </>

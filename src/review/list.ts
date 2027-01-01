@@ -6,6 +6,8 @@
 import { addDays, isBusinessDay, todayInTokyo, type CalendarOptions } from '../calendar/businessDays.ts';
 import type { Db } from '../db/index.ts';
 import { listAttention } from './attention.ts';
+import { cleanText, isDate } from './card.ts';
+import { TEXT_MAX } from './fields.ts';
 
 export const URGENT_BUSINESS_DAYS = 2;
 export const LIST_FILTERS = ['review', 'attention', 'needs_review', 'approved', 'personal', 'duplicate', 'rejected', 'received'] as const;
@@ -36,6 +38,10 @@ export type ListItem = {
   urgent: boolean;
   reviewed: boolean;
   needs_attention_reason: string | null;
+  // 取引先・金額・取引日。最新の確定の版、無ければ最新の抽出（src/bank/match.ts の loadDocs と同じ選び方）。どちらも無い・壊れた値は null。
+  vendor: string | null;
+  amount: number | null;
+  txn_date: string | null;
 };
 
 type Row = {
@@ -48,6 +54,9 @@ type Row = {
   created_at: string;
   reviewed: number;
   reason: string | null;
+  vendor: string | null;
+  amount: number | null;
+  txn_date: string | null;
 };
 
 const SELECT = `SELECT d.id, d.received_on, d.kind, d.status, d.deadline_on, d.paper_required, d.created_at,
@@ -57,8 +66,13 @@ const SELECT = `SELECT d.id, d.received_on, d.kind, d.status, d.deadline_on, d.p
       ELSE json_extract(a.payload_json, '$.reason') END FROM audit_log a
     WHERE (a.entity = 'document' AND a.entity_id = d.id AND a.action = 'document.needs_attention')
        OR (a.entity = 'deal' AND a.action = 'deal.needs_attention' AND a.entity_id IN (SELECT x.id FROM deals x WHERE x.document_id = d.id))
-    ORDER BY a.seq DESC LIMIT 1) END AS reason
-  FROM documents d`;
+    ORDER BY a.seq DESC LIMIT 1) END AS reason,
+  CASE WHEN rv.id IS NOT NULL THEN rv.vendor ELSE ex.vendor_name END AS vendor,
+  CASE WHEN rv.id IS NOT NULL THEN rv.amount ELSE ex.amount_total END AS amount,
+  CASE WHEN rv.id IS NOT NULL THEN rv.txn_date ELSE ex.txn_date END AS txn_date
+  FROM documents d
+  LEFT JOIN reviews rv ON rv.document_id = d.id AND rv.version = (SELECT max(version) FROM reviews WHERE document_id = d.id)
+  LEFT JOIN extractions ex ON ex.id = (SELECT id FROM extractions WHERE document_id = d.id ORDER BY created_at DESC, id DESC LIMIT 1)`;
 
 export const REVIEW_WHERE = `NOT EXISTS (SELECT 1 FROM reviews r WHERE r.document_id = d.id) AND d.status <> 'needs_attention'`;
 
@@ -78,6 +92,9 @@ function toItem(r: Row, today: string, cal: CalendarOptions): ListItem {
     urgent: days <= URGENT_BUSINESS_DAYS,
     reviewed: r.reviewed === 1,
     needs_attention_reason: typeof r.reason === 'string' ? r.reason : null,
+    vendor: cleanText(r.vendor, TEXT_MAX.vendor),
+    amount: Number.isSafeInteger(r.amount) && (r.amount as number) >= 1 ? r.amount : null,
+    txn_date: isDate(r.txn_date) ? r.txn_date : null,
   };
 }
 

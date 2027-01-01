@@ -47,6 +47,8 @@ export function ReviewCard({ card, busy, onDecide }: Props) {
   const bar = findComponent(comps, 'DecisionBar');
   const accountName = (id: string | null) => (id === null ? '―' : (dm.accounts.find((a) => a.id === id)?.name ?? id));
   const inChips = chips?.candidates.some((c) => c.account_id === draft.account_id) ?? false;
+  // 候補に無い科目（「他の科目…」から選んだもの）が入っている
+  const otherOn = !inChips && draft.account_id !== null;
   const missing = missingRequired(draft);
   const filtered = dm.accounts.filter((a) => a.name.includes(query.trim()));
 
@@ -137,28 +139,18 @@ export function ReviewCard({ card, busy, onDecide }: Props) {
       )}
 
       {chips && (
-        <div class="chips" role="group" aria-label="科目">
-          {chips.candidates.map((c) => (
-            <button type="button" key={c.account_id} class={draft.account_id === c.account_id ? 'chip seg-on' : 'chip'} onClick={() => setDraft(pickCandidate(draft, c))}>
-              {c.name}
-            </button>
-          ))}
-          {accountSheet && (
-            <button type="button" class={!inChips && draft.account_id !== null ? 'chip seg-on' : 'chip'} onClick={() => setSheet(true)}>
-              {!inChips && draft.account_id !== null ? accountName(draft.account_id) : '他の科目…'}
-            </button>
-          )}
-        </div>
+        <ChipGroup
+          id="card-account"
+          label="科目"
+          options={[
+            ...chips.candidates.map((c) => ({ key: c.account_id, label: c.name, on: draft.account_id === c.account_id, onClick: () => setDraft(pickCandidate(draft, c)) })),
+            ...(accountSheet ? [{ key: 'other', label: otherOn ? accountName(draft.account_id) : '他の科目…', on: otherOn, dialog: true, onClick: () => setSheet(true) }] : []),
+          ]}
+        />
       )}
 
       {payment && (
-        <div class="chips" role="group" aria-label="支払手段">
-          {payment.options.map((o) => (
-            <button type="button" key={o.id} class={draft.payment === o.id ? 'chip seg-on' : 'chip'} onClick={() => set({ payment: o.id })}>
-              {o.label}
-            </button>
-          ))}
-        </div>
+        <ChipGroup id="card-payment" label="支払手段" options={payment.options.map((o) => ({ key: o.id, label: o.label, on: draft.payment === o.id, onClick: () => set({ payment: o.id }) }))} />
       )}
 
       {sheet && accountSheet && (
@@ -209,6 +201,25 @@ export function ReviewCard({ card, busy, onDecide }: Props) {
         </div>
       )}
     </section>
+  );
+}
+
+// 1 つ選ぶボタンの並び（科目・支払手段）。見出しと、選択中（seg-on + aria-pressed）を出す。hooks を使わない。
+export type ChipOption = { key: string; label: string; on: boolean; dialog?: boolean; onClick: () => void };
+export function ChipGroup({ id, label, options }: { id: string; label: string; options: ChipOption[] }) {
+  return (
+    <div class="pick">
+      <div class="label" id={id}>
+        {label}
+      </div>
+      <div class="chips" role="group" aria-labelledby={id}>
+        {options.map((o) => (
+          <button type="button" key={o.key} class={o.on ? 'chip seg-on' : 'chip'} aria-pressed={o.on} aria-haspopup={o.dialog ? 'dialog' : undefined} onClick={o.onClick}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

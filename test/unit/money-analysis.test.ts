@@ -207,6 +207,14 @@ describe('分析の純関数（aggregate.ts）', () => {
     assert.equal(txnsUrl({ ...emptyFilter(), ...q }, TODAY, null), '/api/bank_txns?limit=50&from=2026-07-01&to=2026-09-30&category=food&side=income&excluded=0');
   });
 
+  test('色: 「その他」の既定（0）は食費と同じ青でなく灰色。利用者が選んだ色（1〜11）はそのまま、他のカテゴリの 0 は青のまま', () => {
+    const at = (color: number) => ({ items: [{ id: 'food', label: '食費', color: 0 }, { id: 'other', label: 'その他', color }], uncategorized_label: '未分類' });
+    assert.equal(categoryColor(at(0), 'food'), 'k-0');
+    assert.equal(categoryColor(at(0), 'other'), 'k-other');
+    assert.equal(categoryColor(at(5), 'other'), 'k-5');
+    assert.notEqual(categoryColor(at(0), 'other'), categoryColor(at(0), null), '未分類の灰色とも別');
+  });
+
   test('色と並び: 台帳の color → k-<n>・items の順。未分類と台帳に無いカテゴリは k-none、並びは台帳に無い値 → 未分類の順で後ろ', () => {
     assert.deepEqual(cats.items.map((c) => categoryColor(cats, c.id)), ['k-0', 'k-1', 'k-3', 'k-7']);
     assert.equal(categoryColor(cats, null), 'k-none');
@@ -331,7 +339,7 @@ describe('SSR スナップショット（分析）', () => {
     assert.match(phone, /class="m-sheet" role="dialog" aria-modal="true" aria-labelledby="m-an-drill"/);
     const filter = html(m.AnalysisView!, { ...props, wide: false, pick: null, drill: null, pickCell: null, pickTitle: null, filterOpen: true });
     assert.match(filter, /aria-labelledby="m-an-filter"/);
-    assert.match(filter, /aria-label="向き"/);
+    assert.match(filter, /aria-label="収支"/);
     const pcEmpty = html(m.AnalysisView!, { ...props, wide: true, pick: null, drill: null, pickCell: null, pickTitle: null });
     assert.match(pcEmpty, /推移の棒か表のセルを押すと、ここに明細が出ます。/);
     t.assert.snapshot(lines([phone, pc, filter, pcEmpty].join('\n')));
@@ -395,8 +403,8 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
     const m = await load('/src/money/analysis/Categories.tsx');
     const phone = html(m.CategoriesView, { ...props, wide: false });
     const pc = html(m.CategoriesView, { ...props, wide: true });
-    const ROW = (archive: boolean) => ['上へ', '下へ', '改名', '色', ...(archive ? ['アーカイブ'] : [])];
-    const WANT = ['新しく作る', ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(false), 'アーカイブ済み (1)', '戻す'];
+    const ROW = (archive: boolean) => ['上へ', '下へ', '名前を変更', '色', ...(archive ? ['アーカイブ'] : [])];
+    const WANT = ['追加', ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(true), ...ROW(false), 'アーカイブ済み（1）', '戻す'];
     for (const out of [phone, pc]) {
       assert.deepEqual(buttonTexts(out), WANT);
       assert.match(out, /使っているカテゴリ（6）/);
@@ -404,7 +412,7 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
       assert.match(out, /<span class="m-dot k-5" aria-hidden="true"><\/span><b>ペット<\/b>/);
       assert.match(out, /aria-label="食費を上へ" disabled>/);
       assert.match(out, /aria-label="その他を下へ" disabled>/);
-      assert.match(out, /aria-expanded="true" aria-controls="m-catman-archived">アーカイブ済み \(1\)/);
+      assert.match(out, /aria-expanded="true" aria-controls="m-catman-archived">アーカイブ済み（1）/);
       assert.match(out, /<b>車<\/b>/);
     }
     assert.match(phone, /^<div class="m-main m-catman">/);
@@ -414,13 +422,13 @@ describe('カテゴリの管理（analysis/Categories.tsx。#74 PR5）', () => {
     t.assert.snapshot(lines([phone, pc].join('\n')));
   });
 
-  test('新しく作る・改名・色のシート（wide=false / true で同じ）', async (t) => {
+  test('追加・名前を変更・色のシート（wide=false / true で同じ）', async (t) => {
     const m = await load('/src/money/analysis/Categories.tsx');
     const outs: string[] = [];
     for (const [edit, title, fields] of [
-      [{ kind: 'new', id: null, draft: { label: '', color: 6, error: '' } }, '新しいカテゴリ', { label: true, color: true, submit: '作る' }],
-      [{ kind: 'rename', id: 'c_PET', draft: { label: 'ペット', color: 5, error: '' } }, '名前を変える（ペット）', { label: true, color: false, submit: '変える' }],
-      [{ kind: 'color', id: 'food', draft: { label: '食費', color: 0, error: '' } }, '色を変える（食費）', { label: false, color: true, submit: '変える' }],
+      [{ kind: 'new', id: null, draft: { label: '', color: 6, error: '' } }, '新しいカテゴリ', { label: true, color: true, submit: '追加' }],
+      [{ kind: 'rename', id: 'c_PET', draft: { label: 'ペット', color: 5, error: '' } }, '名前を変更（ペット）', { label: true, color: false, submit: '保存' }],
+      [{ kind: 'color', id: 'food', draft: { label: '食費', color: 0, error: '' } }, '色を変更（食費）', { label: false, color: true, submit: '保存' }],
     ] as const) {
       const pair = [false, true].map((wide) => html(m.CategoriesView, { ...props, wide, archivedOpen: false, edit }));
       for (const out of pair) {

@@ -642,6 +642,29 @@ describe('GET /api/documents（T2-11）', () => {
     assert.equal((await app.request('/api/documents?status=bogus')).status, 400);
   });
 
+  test('取引先・金額・取引日: 最新の抽出、確定したら確定の値。まだ無い・壊れた値は null', async () => {
+    const list = async (q = '') => new Map(((await (await app.request(`/api/documents${q}`)).json()) as { items: any[] }).items.map((i) => [i.id, [i.vendor, i.amount, i.txn_date]]));
+    const none = addDoc({ status: 'received' });
+    const ex = addDoc();
+    addExtraction(ex);
+    const bad = addDoc();
+    addExtraction(bad, { vendor: ' ', amount: 0, txn_date: '2026-13-40' });
+    const fixed = addDoc();
+    addExtraction(fixed, {}, [GEMINI]);
+    const want = new Map<string, unknown[]>([
+      [none, [null, null, null]],
+      [ex, ['カフェ・ドゥ・テスト', 1100, '2026-10-14']],
+      [bad, [null, null, null]],
+    ]);
+    const before = await list('?status=review');
+    for (const [id, v] of want) assert.deepEqual(before.get(id), v);
+    const card = (await getCard(fixed)).json;
+    await act(fixed, 'approve', { card_id: card.card_id, expected_version: 0, values: { payment: 'cash', vendor: '直した店' } });
+    const all = await list();
+    assert.equal(all.size, 4, '結合で行が増えない');
+    assert.deepEqual(all.get(fixed), ['直した店', 1100, '2026-10-14']);
+  });
+
   test('要対応の理由は、文書側より新しい送信の要対応があれば deals.attention_reason', async () => {
     const id = addDoc({ status: 'approved' });
     appendAudit(db, { actor: 'worker', action: 'document.needs_attention', entity: 'document', entityId: id, payload: { reason: 'meta_retries_exhausted' } }, NOW);

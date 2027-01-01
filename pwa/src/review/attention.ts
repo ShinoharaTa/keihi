@@ -16,17 +16,17 @@ export const resolveUrl = (documentId: string) => `/api/documents/${encodeURICom
 
 const REASONS: Record<string, string> = {
   upload_rejected: 'freee に証憑を送れませんでした',
-  freee_reauth_required: 'freee の再認可が要ります',
+  freee_reauth_required: 'freee の再認証が必要です',
   upload_deadline_near: '期限が近いのに freee へ未送信です',
-  upload_retries_exhausted: 'freee への証憑の送信を諦めました',
+  upload_retries_exhausted: 'freee への証憑の送信が繰り返し失敗しました',
   ai_request_rejected: '読み取り（AI）が受け付けられませんでした',
   ai_schema_invalid: '読み取り（AI）の結果が壊れていました',
-  extract_retries_exhausted: '読み取り（AI）を諦めました',
+  extract_retries_exhausted: 'AI での読み取りが繰り返し失敗しました',
   meta_deadline_passed: '検索項目を入れる期限を過ぎました',
   meta_update_rejected: 'freee に検索項目を入れられませんでした',
-  meta_retries_exhausted: 'freee への検索項目の送信を諦めました',
+  meta_retries_exhausted: 'freee への検索項目の登録が繰り返し失敗しました',
   send_rejected: 'freee に取引を作れませんでした',
-  send_retries_exhausted: 'freee への取引の送信を諦めました',
+  send_retries_exhausted: 'freee への取引の作成が繰り返し失敗しました',
   build_failed: '確定の内容から取引を作れませんでした',
   review_changed_after_send: '送った後に確定の内容が変わりました',
   duplicate_deals: 'freee に同じ取引が複数あります',
@@ -57,5 +57,5 @@ export function resolveMessage(action: AttentionAction, status: number): string 
   if (status === 200) return action === 'retry' ? 'もう一度試します。' : '対応済みにしました。';
   if (status === 0) return '通信できませんでした。もう一度押してください。';
   if (status === 409) return 'すでに対応済みか、自動では直せません。一覧を読み直しました。';
-  return `できませんでした（HTTP ${status}）`;
+  return `処理できませんでした。時間をおいてもう一度試してください（HTTP ${status}）。`;
 }

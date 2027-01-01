@@ -32,6 +32,7 @@ import {
   emptyFilter,
   failText,
   filterCount,
+  txnsEmptyText,
   groupByDate,
   KIND_LABELS,
   nextTag,
@@ -159,7 +160,7 @@ export function TxnFilters({
       {expanded && (
         <div class="m-filter-more" id="m-txn-more">
           <select class="m-field" aria-label="口座" value={f.accountId} onChange={(e) => onChange({ ...f, accountId: e.currentTarget.value })}>
-            <option value="">口座: 全部</option>
+            <option value="">口座: すべて</option>
             {accounts.filter((a) => a.active).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -167,7 +168,7 @@ export function TxnFilters({
             ))}
           </select>
           <select class="m-field" aria-label="カテゴリ" value={f.category} onChange={(e) => onChange({ ...f, category: e.currentTarget.value })}>
-            <option value="">カテゴリ: 全部</option>
+            <option value="">カテゴリ: すべて</option>
             <option value={UNCATEGORIZED_QUERY}>{categoryLabel(cats, null)}</option>
             {(cats?.items ?? []).filter((c) => !c.archived || c.id === f.category).map((c) => (
               <option key={c.id} value={c.id}>
@@ -176,7 +177,7 @@ export function TxnFilters({
             ))}
           </select>
           <select class="m-field" aria-label="タグ" value={f.tag} onChange={(e) => onChange({ ...f, tag: e.currentTarget.value as TxnFilter['tag'] })}>
-            <option value="">タグ: 全部</option>
+            <option value="">タグ: すべて</option>
             {TAG_ORDER.map((t) => (
               <option key={t} value={t}>
                 {TAG_LABELS[t]}
@@ -376,9 +377,9 @@ function ReceiptSection({
   const m = matches && matches !== 'error' ? matches : null;
   return (
     <fieldset class="m-fs">
-      <legend>証憑</legend>
+      <legend>領収書</legend>
       {matches === null && <p class="m-sub13">読み込み中…</p>}
-      {matches === 'error' && <p class="m-sub13">証憑を読めませんでした。</p>}
+      {matches === 'error' && <p class="m-sub13">領収書を読み込めませんでした。</p>}
       {m &&
         m.links.map((l) => (
           <div key={l.document_id} class="m-doc">
@@ -396,7 +397,7 @@ function ReceiptSection({
             <Icon name="plus" size={18} />
           </button>
         ))}
-      {m && m.links.length === 0 && m.candidates.length === 0 && <p class="m-sub13">紐付いた証憑も候補もありません。</p>}
+      {m && m.links.length === 0 && m.candidates.length === 0 && <p class="m-sub13">紐付いた領収書も候補もありません。</p>}
       {mailHint && <p class="m-sub13">{mailHintText(mailHint)}</p>}
       {onCapture && (
         <button type="button" class="m-btn m-btn-start" onClick={onCapture}>
@@ -558,6 +559,7 @@ export function Txns({
   const [unsetCount, setUnsetCount] = useState('');
   const [open, setOpen] = useState<{ txn: Txn; draft: SheetDraft } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const [hint, setHint] = useState(() => !seenHint());
@@ -591,13 +593,16 @@ export function Txns({
       if (!r.ok) {
         setMsg(failText(r.status, r.body));
         // 続きの読み込みの失敗は cursor を残す（「続きを読み込む」をもう一度押せる）。
+        // 最初の読み込みの失敗は 0 件と言い切らない（items は null のまま、理由だけ出す）。
         if (!after) {
           setCursor(null);
-          setItems([]);
+          setItems(null);
+          setFailed(true);
         }
         return;
       }
       setMsg('');
+      setFailed(false);
       setItems((cur) => (after && cur ? [...cur, ...r.data.items] : r.data.items));
       setCursor(r.data.next_cursor);
       return r.data.items;
@@ -835,7 +840,7 @@ export function Txns({
       const item = (r.body as { item: { id: string; label: string } }).item;
       await onCatsChanged?.();
       const ok = await runBulk({ category: item.id }, true);
-      if (!ok) setNotice(plainNotice(`カテゴリ『${item.label}』は作りました。入れ直してください`));
+      if (!ok) setNotice(plainNotice(`カテゴリ「${item.label}」を追加しました。明細への設定をもう一度試してください。`));
     } finally {
       setBulkBusy(false);
     }
@@ -870,7 +875,7 @@ export function Txns({
       else fail = failText(r.status, r.body);
     }
     setBulkBusy(false);
-    setNotice(plainNotice(fail ? `ルールを消せませんでした。${fail}` : `ルールを ${done} 件消しました`));
+    setNotice(plainNotice(fail ? `ルールを削除できませんでした。${fail}` : `ルールを ${done} 件削除しました`));
     void reload();
   };
 
@@ -916,7 +921,7 @@ export function Txns({
         )}
         {wide && items && items.length > 0 && <SelectBand wide count={sel.ids.size} allChecked={allSelected(sel, order)} onAll={onAll} onDone={endSelect} />}
         {msg && <p class="m-msg m-inline-msg">{msg}</p>}
-        {items && items.length === 0 && <p class="m-empty">明細はありません。</p>}
+        {items && items.length === 0 && <p class="m-empty">{txnsEmptyText(filter)}</p>}
         {items && items.length > 0 && (
           <TxnList
             items={items}
@@ -934,7 +939,7 @@ export function Txns({
             onCheck={(t, shift) => act(t, rowAction({ wide, selecting, via: 'check', shift }))}
           />
         )}
-        {!items && <p class="m-empty">読み込み中…</p>}
+        {!items && !failed && <p class="m-empty">読み込み中…</p>}
         {cursor && (
           <div class="m-more">
             <button type="button" class="m-btn m-btn-round" disabled={loading} onClick={() => void load(filter, cursor)}>

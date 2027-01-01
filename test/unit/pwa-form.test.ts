@@ -48,6 +48,10 @@ describe('その他', () => {
   });
   test('reason の文面（知らないものはそのまま）', () => {
     assert.match(reasonText('resolution_too_low'), /解像度/);
+    assert.equal(reasonText('size_preset_required'), '書類の大きさを選んでください。');
+    for (const r of ['network', 'unauthenticated', 'forbidden', 'invalid_origin', 'too_large', 'unsupported_media_type', 'kind_required', 'size_preset_required', 'invalid_received_on', 'received_on_in_future', 'invalid_image', 'resolution_too_low', 'grayscale_or_low_bit_depth', 'scan_requires_image', 'file_required']) {
+      assert.match(reasonText(r), /(です|ます|ません|ください|ませんでした)。$/, r);
+    }
     assert.equal(reasonText('something_new'), 'something_new');
     assert.equal(reasonText(null), '');
   });

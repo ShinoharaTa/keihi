@@ -50,6 +50,9 @@ import {
   expensesYear,
   expenseVendors,
   failText,
+  emptyFilter,
+  retryText,
+  txnsEmptyText,
   filterCount,
   flatIncome,
   groupByDate,
@@ -561,8 +564,8 @@ describe('予定の純関数', () => {
     assert.ok(categoriesFor('in').includes('income'));
     const d = { ...emptyDraft(TODAY), name: 'テスト積立A', amount: '20000' };
     assert.equal(draftError({ ...d, direction: 'out', category: 'savings' }), null);
-    assert.equal(draftError({ ...d, direction: 'in', category: 'savings' }), 'この分類はこの向きの予定には使えません。');
-    assert.equal(draftError({ ...d, direction: 'out', category: 'income' }), 'この分類はこの向きの予定には使えません。');
+    assert.equal(draftError({ ...d, direction: 'in', category: 'savings' }), 'この分類は、選んだ収支（支出・収入）の予定には使えません。');
+    assert.equal(draftError({ ...d, direction: 'out', category: 'income' }), 'この分類は、選んだ収支（支出・収入）の予定には使えません。');
     const sav = scheduled({ id: 'V1', name: 'テスト積立A', category: 'savings', recurrence: 'yearly', amount: 20000 });
     const peaks = peakMonths([up(sav, '2026-12-27')], TODAY);
     assert.deepEqual([peaks[1]!.other, peaks[1]!.total], [20000, 20000]);
@@ -678,8 +681,8 @@ describe('前からある純関数', () => {
   test('failText（400 の理由を日本語に）・同期の結果・資金繰りの警告', () => {
     assert.equal(failText(400, { error: 'invalid_q' }), '検索語が短すぎるか、法人格だけです。');
     assert.match(failText(400, { error: 'invalid_recurrence' }), /3 か月ごと/);
-    assert.equal(failText(400, { error: 'weird_code' }), '受け付けられませんでした（weird_code）');
-    assert.match(failText(500, null), /HTTP 500/);
+    assert.equal(failText(400, { error: 'weird_code' }), '受け付けられませんでした（weird_code）。');
+    assert.equal(failText(500, null), '処理できませんでした。時間をおいてもう一度試してください（HTTP 500）。', '保存の失敗でも使うので「読めませんでした」とは言わない');
     assert.match(failText(0), /通信できません/);
     assert.equal(syncText(false), '実行中か、10 分以内に実行済みです。');
     const name = (id: string) => (id === 'A1' ? '三井住友 普通' : id);
@@ -1148,12 +1151,12 @@ const expenses: Expenses = {
 };
 
 describe('照合・経費の一覧の純関数', () => {
-  test('行の印: receipt の 4 通り、未設定で証憑ありは「証憑あり・未タグ」、どれでもなければ出さない', () => {
+  test('行の印: receipt の 4 通り、未設定で証憑ありは「領収書あり・未タグ」、どれでもなければ出さない', () => {
     assert.deepEqual(
       (['matched', 'pending_review', 'candidate', 'waiting'] as const).map((r) => receiptMark(txn({ receipt: r }))?.label),
-      ['証憑', '確認待ち', '候補', '待ち'],
+      ['領収書', '確認待ち', '候補', '待ち'],
     );
-    assert.deepEqual(receiptMark(txn({ tag: 'unset', receipt: null, receipt_hint: { document_id: 'D1', status: 'approved' } })), { kind: 'hint', label: '証憑あり・未タグ' });
+    assert.deepEqual(receiptMark(txn({ tag: 'unset', receipt: null, receipt_hint: { document_id: 'D1', status: 'approved' } })), { kind: 'hint', label: '領収書あり・未タグ' });
     assert.equal(receiptMark(txn({ tag: 'private', receipt: null, receipt_hint: { document_id: 'D1', status: 'approved' } })), null);
     assert.equal(receiptMark(txn()), null, '古いサーバー（receipt が無い）');
   });
@@ -1254,7 +1257,7 @@ describe('SSR スナップショット', () => {
     assert.match(out, /同期エラー 1 件・PayPay の CSV は 10\/31 が最後/);
     assert.match(out, /<polyline class="c-line"/);
     const bare = html(m.HomeView!, { today: TODAY, d: { o: null, history: null, cf: null, months: [], upcoming: [], status: [] }, accounts: [], cats, go: noop });
-    assert.match(bare, /残高を読めませんでした/);
+    assert.match(bare, /残高と未設定の件数を取得できませんでした/);
     assert.doesNotMatch(bare, /<svg class="m-svg"/, '推移が無ければ隠す');
     // 最初の 2 か月は残高が無い（0）、6 月も無い。残す額 0。
     const gaps = { months: history.months.map((x, i) => (i < 2 || i === 6 ? { ...x, total: 0 } : x)) };
@@ -1265,6 +1268,52 @@ describe('SSR スナップショット', () => {
     assert.doesNotMatch(gap, /今月の利用/, '利用が 0 なら注記を出さない');
     t.assert.snapshot(lines(out));
     t.assert.snapshot(lines(gap));
+  });
+
+  test('ホーム: 取得の失敗と正常な 0 件を分ける（失敗なら 0 件と言わず、再読み込みを出す）', async () => {
+    const m = await load('/src/money/Home.tsx');
+    const empty = { history: null, cf: null, months: [], upcoming: [], status: [] };
+    const reason = retryText(503);
+    const went: string[] = [];
+    const view = (d: object, over: object = {}) => html(m.HomeView!, { today: TODAY, d: { ...empty, ...d }, accounts: [account()], cats, go: (v: string) => went.push(v), ...over });
+
+    const failed = view({ o: null, error: reason });
+    assert.match(failed, /role="alert"[\s\S]*残高と未設定の件数を取得できませんでした。[\s\S]*HTTP 503[\s\S]*再読み込み/);
+    assert.match(failed, /未設定件数を取得できませんでした/);
+    assert.match(failed, /領収書待ちの件数を取得できませんでした/);
+    assert.doesNotMatch(failed, /未設定はありません/);
+
+    const zero = view({ o: { ...overview, untagged_count: 0, receipt_waiting_count: 0 } });
+    assert.match(zero, /未設定はありません/);
+    assert.doesNotMatch(zero, /取得できませんでした|再読み込み/);
+
+    // overview の無い古いサーバー（404）の代わりの計算で、未設定の件数だけ読めなかった
+    const part = view({ o: { ...overview, untagged_count: null }, error: reason });
+    assert.match(part, /今日使えるお金/);
+    assert.match(part, /未設定の件数を取得できませんでした。[\s\S]*再読み込み/);
+    assert.doesNotMatch(part, /未設定はありません/);
+
+    // 口座も同じ: 読めなければ「0 口座」と言わない
+    const o = { ...overview, untagged_count: 0 };
+    assert.match(view({ o }, { accounts: [], accountsState: 'error' }), /口座を取得できませんでした/);
+    assert.doesNotMatch(view({ o }, { accounts: [], accountsState: 'error' }), /0 口座/);
+    assert.match(view({ o }, { accounts: [], accountsState: 'ok' }), /0 口座/);
+  });
+
+  test('空の文: 絞り込み中・期間だけ・まだ無い・読めなかった、を分けて次の操作を案内する', async () => {
+    assert.match(txnsEmptyText({ ...emptyFilter(), accountId: 'B1' }), /条件に合う明細はありません/);
+    assert.match(txnsEmptyText({ ...emptyFilter(), receipt: 'waiting' }), /条件に合う明細はありません/);
+    assert.match(txnsEmptyText(emptyFilter()), /この期間の明細はありません。期間を変えるか/);
+    assert.match(txnsEmptyText({ ...emptyFilter(), period: 'all' }), /明細はまだありません。「口座」で同期/);
+    const { accountsText } = (await load('/src/money/Accounts.tsx')) as unknown as { accountsText: (s: string) => string };
+    assert.match(accountsText('ok'), /口座はまだありません。上の「今すぐ同期」か/);
+    assert.match(accountsText('error'), /読み込めませんでした/);
+    assert.doesNotMatch(accountsText('error') + accountsText('loading'), /ありません/);
+    const m = await load('/src/money/Schedule.tsx');
+    const ledger = (filter: string, items: unknown[] = []) => html(m.Ledger!, { items, nextDue: {}, today: TODAY, filter, showInactive: false, onFilter: noop, onShowInactive: noop, onOpen: noop });
+    assert.match(ledger(''), /予定はまだありません。右上の「追加」から登録できます。/);
+    assert.match(ledger('tax'), /この分類の予定はありません。/);
+    assert.match(ledger('', [{ ...scheduled(), active: false }]), /有効な予定はありません。/);
   });
 
   test('画面の上の帯（戻る・題・右端）', async (t) => {
@@ -1499,7 +1548,7 @@ describe('SSR スナップショット', () => {
     assert.doesNotMatch(form, /value="W1"/, '無効な口座は選べない');
     assert.match(form, /2025 年（確定）[\s\S]*所得税の申告納税額[\s\S]*value="180000"[\s\S]*2026 年（見込み）[\s\S]*2027 年（見込み）[\s\S]*2028 年（見込み）/);
     assert.doesNotMatch(form, /<table/, '年ごとの表は横のテーブルにしない');
-    assert.match(form, /disabled>やめる/, '変えていなければ「やめる」は押せない');
+    assert.match(form, /disabled>変更を戻す/, '変えていなければ「変更を戻す」は押せない');
     const bad = html(m.TaxForm!, { data: taxData, draft, years: taxYearDrafts(taxYears, TODAY), accounts: [], busy: false, error: '扶養の人数は 0〜20 で入れてください。', dirty: true, onDraft: noop, onYears: noop, onSave: noop, onReset: noop });
     assert.match(bad, /扶養の人数は 0〜20[\s\S]*disabled>保存して再計算/);
     const own = html(m.TaxForm!, {
@@ -1556,10 +1605,10 @@ describe('SSR スナップショット', () => {
       html(m.ItemForm!, { draft: draftOf(est), editing: est, busy: false, onChange: noop, onSave: noop, onToggle: noop, onUnpin: noop, onClose: noop }),
       html(m.ItemForm!, { draft: draftOf(pin), editing: pin, busy: false, onChange: noop, onSave: noop, onToggle: noop, onUnpin: noop, onClose: noop }),
     ].join('\n');
-    assert.match(out, /1 回 · 見積<\/span>/);
-    assert.match(out, /1 回 · 見積 · 手直し<\/span>/);
+    assert.match(out, /1 回だけ · 見積<\/span>/);
+    assert.match(out, /1 回だけ · 見積 · 手直し<\/span>/);
     assert.match(out, /国民年金 2026 年度（見積）[\s\S]*?毎月 · 見積<\/span>/, '月払いの年金は「毎月 · 見積」');
-    assert.match(out, /消費税 2026 年分 確定申告（見積）[\s\S]*?1 回 · 見積<\/span>/);
+    assert.match(out, /消費税 2026 年分 確定申告（見積）[\s\S]*?1 回だけ · 見積<\/span>/);
     assert.match(out, /毎年<\/span>/, '手入力の行には印を付けない');
     const [, f1, f2] = out.split('id="m-item-form"');
     assert.match(f1!, /金額や日付を直すと、再計算で上書きされなくなります。/);
@@ -1671,7 +1720,7 @@ describe('SSR スナップショット', () => {
       recurrences: ['once', 'monthly', 'yearly', 'biennial'],
     });
     assert.deepEqual([...form.matchAll(/<option value="(\w+)"/g)].map((x) => x[1]).filter((v) => ['once', 'monthly', 'bimonthly', 'quarterly', 'yearly', 'biennial'].includes(v!)), ['once', 'monthly', 'yearly', 'biennial']);
-    assert.doesNotMatch(form, /何日前に知らせる|終わりの日|aria-label="向き"/);
+    assert.doesNotMatch(form, /何日前に知らせる|終わりの日|aria-label="収支"/);
     assert.match(form, /最初の支払日/);
   });
 
@@ -1693,7 +1742,7 @@ describe('SSR スナップショット', () => {
     t.assert.snapshot(lines([all, waiting, none].join('\n')));
   });
 
-  test('明細の証憑: 行の印・経費の絞り込みのピル・シートの「証憑」の段', async (t) => {
+  test('明細の領収書: 行の印・経費の絞り込みのピル・シートの「領収書」の段', async (t) => {
     const m = await load('/src/money/Txns.tsx');
     const rows = [
       txn({ id: 'R1', receipt: 'matched' }),
@@ -1715,23 +1764,23 @@ describe('SSR スナップショット', () => {
     ].join('\n');
     assert.match(out, /aria-label="経費 · サンプル商店 · 領収書待ちだけ。押すと外す"/);
     for (const [k, l] of [
-      ['matched', '証憑'],
+      ['matched', '領収書'],
       ['pending_review', '確認待ち'],
       ['candidate', '候補'],
       ['waiting', '待ち'],
-      ['hint', '証憑あり・未タグ'],
+      ['hint', '領収書あり・未タグ'],
     ])
       assert.match(out, new RegExp(`m-rc m-rc-${k}">${l}<`));
     assert.match(out, /サンプル商店 · 11\/3 · 1,234 円<\/span>[\s\S]*外す/);
     assert.match(out, /候補（押すと紐付けます）[\s\S]*PDF<\/span>[\s\S]*確認前/);
-    assert.match(out, /証憑を読めませんでした/);
-    assert.match(out, /紐付いた証憑も候補もありません/);
+    assert.match(out, /領収書を読み込めませんでした/);
+    assert.match(out, /紐付いた領収書も候補もありません/);
     assert.match(out, /領収書を撮る・共有で入れる/);
     const plain = html(m.TagSheet!, { txn: rows[0], draft: { tag: 'business', category: null, rule: false }, pos: { index: 0, total: 0 }, cats, saving: false, error: '', onDraft: noop, onSave: noop, onClose: noop });
-    assert.doesNotMatch(plain, /証憑<\/legend>/, '照合を渡さなければ段を出さない');
+    assert.doesNotMatch(plain, /領収書<\/legend>/, '照合を渡さなければ段を出さない');
     t.assert.snapshot(lines(out));
   });
-  test('「証憑」の段に注文の確認メールの手がかり（mail_hint）の 1 行。行の印は変えない', async () => {
+  test('「領収書」の段に注文の確認メールの手がかり（mail_hint）の 1 行。行の印は変えない', async () => {
     const m = await load('/src/money/Txns.tsx');
     const hint = { mail_message_id: 'M1', account_id: 'personal', received_on: '2026-11-03', from_domain: 'example.com', subject: 'ご注文の確認', order_ref: '123-0000000' };
     const row = txn({ id: 'R4', receipt: 'waiting', mail_hint: hint });
@@ -1808,7 +1857,7 @@ describe('メールの取り込みの純関数', () => {
     assert.equal(mailSyncText(200, { accounts: [] }), '実行中か、10 分以内に実行済みです。');
     assert.equal(mailSyncText(409, { reason: 'mail_disabled' }), 'メールの取り込みは無効です（config.toml の [mail] enabled）。');
     assert.equal(mailSyncText(0, null), failText(0));
-    assert.equal(mailSyncText(500, null), 'サーバーから読めませんでした（HTTP 500）');
+    assert.equal(mailSyncText(500, null), '処理できませんでした。時間をおいてもう一度試してください（HTTP 500）。');
   });
 });
 

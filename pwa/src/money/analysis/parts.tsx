@@ -55,8 +55,8 @@ export function PeriodSwitch({ span, label, canNext, onSpan, onShift }: { span: 
 export function FilterControls({ side, tag, onSide, onTag }: { side: Side; tag: '' | Tag; onSide: (s: Side) => void; onTag: (t: '' | Tag) => void }) {
   return (
     <div class="m-col">
-      <span class="m-sub">向き</span>
-      <div class="m-seg m-seg-2" role="group" aria-label="向き">
+      <span class="m-sub">収支</span>
+      <div class="m-seg m-seg-2" role="group" aria-label="収支">
         {SIDES.map((s) => (
           <button type="button" key={s} aria-pressed={side === s} onClick={() => onSide(s)}>
             {SIDE_LABELS[s]}
@@ -67,7 +67,7 @@ export function FilterControls({ side, tag, onSide, onTag }: { side: Side; tag: 
       <div class="m-seg m-seg-4" role="group" aria-label="タグ">
         {(['', ...TAG_ORDER] as const).map((t) => (
           <button type="button" key={t || 'all'} aria-pressed={tag === t} onClick={() => onTag(t)}>
-            {t ? TAG_LABELS[t] : '全部'}
+            {t ? TAG_LABELS[t] : 'すべて'}
           </button>
         ))}
       </div>

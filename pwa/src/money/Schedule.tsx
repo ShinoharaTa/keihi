@@ -212,7 +212,7 @@ export function PeakCard({ peaks, fixed }: { peaks: PeakMonth[]; fixed: number }
   );
 }
 
-const FILTERS: { id: LedgerFilter; label: string }[] = [{ id: '', label: '全部' }, ...SCHEDULE_CATEGORIES.map((c) => ({ id: c, label: SCHEDULE_CATEGORY_LABELS[c] }))];
+const FILTERS: { id: LedgerFilter; label: string }[] = [{ id: '', label: 'すべて' }, ...SCHEDULE_CATEGORIES.map((c) => ({ id: c, label: SCHEDULE_CATEGORY_LABELS[c] }))];
 
 export function Ledger({
   items,
@@ -248,7 +248,7 @@ export function Ledger({
         ))}
       </div>
       {rows.length === 0 ? (
-        <p class="m-sub13 m-px4">予定はまだありません。</p>
+        <p class="m-sub13 m-px4">{filter !== '' ? 'この分類の予定はありません。' : inactive > 0 ? '有効な予定はありません。' : '予定はまだありません。右上の「追加」から登録できます。'}</p>
       ) : (
         <ul class="m-ledger">
           {rows.map((it) => {
@@ -330,7 +330,7 @@ export function ItemForm({
       </h2>
       {editing?.origin === 'estimate' && <p class="m-sub13">金額や日付を直すと、再計算で上書きされなくなります。</p>}
       {!limited && (
-        <div class="m-seg m-seg-3" role="group" aria-label="向き">
+        <div class="m-seg m-seg-3" role="group" aria-label="収支">
           <button type="button" aria-pressed={draft.direction === 'out'} onClick={() => onChange({ ...draft, direction: 'out', category: draft.category === 'income' ? 'other' : draft.category })}>
             支出
           </button>
