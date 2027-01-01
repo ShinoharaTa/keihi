@@ -76,7 +76,7 @@ const SELECT = `SELECT d.id, d.received_on, d.kind, d.status, d.deadline_on, d.p
 
 export const REVIEW_WHERE = `NOT EXISTS (SELECT 1 FROM reviews r WHERE r.document_id = d.id) AND d.status <> 'needs_attention'`;
 
-export type ListOptions = { now: Date; calendar?: CalendarOptions; limit: number };
+export type ListOptions = { now: Date; calendar?: CalendarOptions; limit: number; offset?: number };
 
 function toItem(r: Row, today: string, cal: CalendarOptions): ListItem {
   const days = businessDaysLeft(today, r.deadline_on, cal);
@@ -111,7 +111,8 @@ export function listDocuments(db: Db, filter: ListFilter | null, opts: ListOptio
     sql = `${SELECT} WHERE d.status = ? ORDER BY d.id DESC LIMIT ?`;
     args.push(filter);
   }
-  args.push(opts.limit);
+  sql += ' OFFSET ?';
+  args.push(opts.limit, opts.offset ?? 0);
   return (db.prepare(sql).all(...args) as Row[]).map((r) => toItem(r, today, cal));
 }
 

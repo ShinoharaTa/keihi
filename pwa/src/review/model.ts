@@ -110,9 +110,9 @@ export function formatAmount(n: number | null): string {
 }
 
 export function daysLeftText(days: number): string {
-  if (days < 0) return `期限を ${-days} 営業日過ぎ`;
+  if (days < 0) return `期限を${-days}営業日超過`;
   if (days === 0) return '期限は今日';
-  return `期限まで ${days} 営業日`;
+  return `期限まで${days}営業日`;
 }
 
 export function isUrgent(days: number): boolean {
@@ -121,18 +121,18 @@ export function isUrgent(days: number): boolean {
 
 // 読み込みの失敗の文（status 0 は通信できなかった）。
 export function readFailText(what: string, status: number): string {
-  return status === 0 ? '通信できませんでした。電波の良い所で開き直してください。' : `${what}を読み込めませんでした。時間をおいて開き直してください（HTTP ${status}）。`;
+  return status === 0 ? '通信できませんでした。電波の良い所で開き直してください。' : `${what}を読み込めませんでした。時間をおいて開き直してください。`;
 }
 
 // 確定 API の失敗を画面の文に直す。
 export function errorText(status: number, body: unknown): string {
   const b = (typeof body === 'object' && body !== null ? body : {}) as { reason?: unknown; fields?: unknown; messages?: unknown };
   if (status === 0) return '通信できませんでした。もう一度押してください。';
-  if (status === 409) return 'ほかで更新されました。読み直しました。';
+  if (status === 409) return 'ほかで更新されました。最新の内容に編集した項目を重ねました。内容を確認してもう一度確定してください。';
   if (status === 422 && b.reason === 'missing_required' && Array.isArray(b.fields)) {
-    return `未入力: ${b.fields.map((f) => FIELD_LABELS[f as FieldName] ?? String(f)).join('・')}`;
+    return `${b.fields.map((f) => FIELD_LABELS[f as FieldName] ?? '必須項目').join('・')}を入力してください。`;
   }
   if (status === 422 && b.reason === 'not_sendable' && Array.isArray(b.messages)) return b.messages.map(String).join(' ');
   if (status === 422) return '入力に誤りがあります。';
-  return `確定できませんでした（HTTP ${status}）`;
+  return `確定できませんでした。入力を確認してもう一度試してください。`;
 }

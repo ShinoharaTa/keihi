@@ -55,8 +55,14 @@ describe('下書きの更新', () => {
   });
   test('日をまたいだ後の「クリア」と保存成功も、その時の今日で始め直す', () => {
     const d = { ...emptyDraft(TODAY), file: pdf };
-    assert.deepEqual(applyChange(d, (_d, now) => emptyDraft(now), NEXT), emptyDraft(NEXT));
-    assert.deepEqual(applyChange(d, (x, now) => afterSaved(x, pdf, now), NEXT), emptyDraft(NEXT));
+    assert.deepEqual(
+      applyChange(d, (_d, now) => emptyDraft(now), NEXT),
+      emptyDraft(NEXT),
+    );
+    assert.deepEqual(
+      applyChange(d, (x, now) => afterSaved(x, pdf, now), NEXT),
+      emptyDraft(NEXT),
+    );
   });
   test('HEIC を選んでも、先に選んだファイルと入力値は消えない', () => {
     const d = emptyDraft(TODAY);
@@ -104,7 +110,16 @@ describe('描画', () => {
     let d: Draft = emptyDraft('2026-12-12');
     const NEXT = '2026-12-13';
     const tree = m.FieldsEditor({ idp: 'x', fields: d.fields, today: '2026-12-12', onChange: (patch: object) => (d = applyChange(d, (x) => withFields(x, patch), NEXT)) });
-    const find = (v: any): any => (Array.isArray(v) ? v.map(find).find(Boolean) : v?.type === 'button' && String(v.props.children).startsWith('電子') ? v : typeof v?.type === 'function' ? find(v.type(v.props)) : v?.props ? find(v.props.children) : undefined);
+    const find = (v: any): any =>
+      Array.isArray(v)
+        ? v.map(find).find(Boolean)
+        : v?.type === 'button' && String(v.props.children).startsWith('電子')
+          ? v
+          : typeof v?.type === 'function'
+            ? find(v.type(v.props))
+            : v?.props
+              ? find(v.props.children)
+              : undefined;
     find(tree).props.onClick();
     assert.deepEqual([d.fields.kind, d.fields.receivedOn], ['e_transaction', NEXT]);
     d = applyChange(d, (x) => withFile(x, pdf), NEXT);
@@ -112,7 +127,18 @@ describe('描画', () => {
   });
 
   test('送信済み: 取引先・金額・日付・日本語の状態・最新 50 件。無い値は「未入力」', async () => {
-    const doc = { id: 'A', received_on: '2026-10-15', kind: 'scan', status: 'needs_review', deadline_on: '2026-10-26', paper_required: false, created_at: '', vendor: 'サンプル商店', amount: 12300, txn_date: '2026-10-14' };
+    const doc = {
+      id: 'A',
+      received_on: '2026-10-15',
+      kind: 'scan',
+      status: 'needs_review',
+      deadline_on: '2026-10-26',
+      paper_required: false,
+      created_at: '',
+      vendor: 'サンプル商店',
+      amount: 12300,
+      txn_date: '2026-10-14',
+    };
     const out = await render('/src/list/SentList.tsx', 'SentDocs', { docs: [doc, { ...doc, id: 'B', status: 'received', vendor: null, amount: null, txn_date: null }] });
     assert.match(out, /最新50件/);
     assert.match(out, /サンプル商店<\/span><span class="doc-amount">¥12,300<\/span>/);
@@ -123,11 +149,16 @@ describe('描画', () => {
   });
 
   test('確認待ち・要対応: 読み終えるまでと失敗では「ありません」と言わない', async () => {
-    for (const [name, none] of [['AttentionRows', '要対応はありません。'], ['ReviewRows', '要確認の領収書はありません。']] as const) {
+    for (const [name, none] of [
+      ['AttentionRows', '要対応はありません。'],
+      ['ReviewRows', '要確認の領収書はありません。'],
+    ] as const) {
       const rows = (list: unknown) => render('/src/review/ReviewList.tsx', name, { list, busy: false, onResolve: noop, onOpen: noop });
       assert.equal(await rows('loading'), '<p class="empty">読み込み中…</p>');
       assert.equal(await rows('error'), '');
-      assert.equal(await rows([]), `<p class="empty">${none}</p>`);
+      const empty = await rows([]);
+      assert.ok(empty.includes(none));
+      if (name === 'ReviewRows') assert.match(empty, /href="#\/capture"/);
     }
   });
 
@@ -136,17 +167,33 @@ describe('描画', () => {
     assert.match(out, /^<section class="screen"><p class="empty">送信待ちはありません。/);
   });
 
-  test('科目・支払手段: 見出しと、選択中の aria-pressed', async () => {
-    const out = await render('/src/review/ReviewCard.tsx', 'ChipGroup', { id: 'x', label: '科目', options: [{ key: '1', label: '会議費', on: true, onClick: noop }, { key: '2', label: '消耗品費', on: false, onClick: noop }] });
-    assert.match(out, /<div class="label" id="x">科目<\/div><div class="chips" role="group" aria-labelledby="x">/);
-    assert.match(out, /class="chip" aria-pressed="true">会議費/);
-    assert.match(out, /class="chip" aria-pressed="false">消耗品費/);
+  test('撮影前は撮影が主操作。選択後は送信の案内に替わる', async () => {
+    const draft = emptyDraft(TODAY);
+    const props = { today: TODAY, msg: '', onPick: noop, onFields: noop, onClear: noop, onSubmit: noop };
+    const before = await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft });
+    assert.match(before, /btn-primary btn-big[\s\S]*撮影する/);
+    assert.doesNotMatch(before, /種類を選んでください/);
+    const after = await render('/src/capture/Capture.tsx', 'CaptureView', { ...props, draft: { ...draft, file: pdf } });
+    assert.match(after, /選び直す[\s\S]*aria-disabled="true">種類を選んでください/);
+  });
+  test('補助設定は画質エラーで開く。例外チェックは本人が選ぶ', async () => {
+    const editor = (rejection: string | null) => render('/src/capture/FieldsEditor.tsx', 'FieldsEditor', { fields: emptyDraft(TODAY).fields, today: TODAY, idp: 'test', rejection, onChange: noop });
+    assert.match(await editor(null), /<details><summary>/);
+    for (const reason of ['resolution_too_low', 'grayscale_or_low_bit_depth', 'scan_requires_image']) {
+      const out = await editor(reason);
+      assert.match(out, /<details open><summary>/);
+      assert.doesNotMatch(out, /type="checkbox" checked/);
+    }
   });
 });
 
 describe('style.css', () => {
   const css = readFileSync(path.resolve(import.meta.dirname, '../../pwa/src/style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(',').some((s) => s.trim() === sel)).map((m) => m[2]!).join('');
+  const rule = (sel: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1]!.split(',').some((s) => s.trim() === sel))
+      .map((m) => m[2]!)
+      .join('');
 
   test('選択中は、色のほかに枠・太字・✓ でも示す（セグメント・区分の切替・チップで同じ）', () => {
     for (const sel of [".seg > [aria-checked='true']", ".seg > [aria-current='page']", ".chip[aria-pressed='true']"]) {
@@ -164,14 +211,21 @@ describe('style.css', () => {
     const names = new Set([...tokens.matchAll(/(--[\w-]+):/g)].map((m) => m[1]!));
     const used = new Set([...rest.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
     used.delete('--n'); // .seg の列の数（その場で決める）
-    assert.deepEqual([...used].filter((n) => !names.has(n)), []);
+    assert.deepEqual(
+      [...used].filter((n) => !names.has(n)),
+      [],
+    );
   });
   test('docs/DESIGN.md のトークン表と同じ値（ライト・ダーク）', () => {
     const doc = readFileSync(path.resolve(import.meta.dirname, '../../docs/DESIGN.md'), 'utf8');
     const rows = [...doc.matchAll(/^\| `(--[\w-]+)` \| ([^|]+) \| ([^|]+) \|/gm)];
     assert.ok(rows.length >= 38);
     const dark = css.slice(css.indexOf('prefers-color-scheme: dark'));
-    const norm = (v: string) => v.toLowerCase().replace(/\s/g, '').replace(/(^|,)0?\./g, '$1.');
+    const norm = (v: string) =>
+      v
+        .toLowerCase()
+        .replace(/\s/g, '')
+        .replace(/(^|,)0?\./g, '$1.');
     const get = (src: string, name: string) => norm(new RegExp(`${name}: ([^;]+);`).exec(src)?.[1] ?? '');
     for (const [, name, light, darkValue] of rows) {
       assert.equal(get(css, name!), norm(light!), name);

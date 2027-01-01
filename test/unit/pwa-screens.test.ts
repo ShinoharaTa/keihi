@@ -8,23 +8,65 @@ import type { ViteDevServer } from 'vite';
 import type { Intent, View } from '../../pwa/src/nav/route.ts';
 import type { Entry, Router } from '../../pwa/src/nav/router.ts';
 import { fakeFetch, fakeWin, FakeNode, installDom } from './pwa-dom-helpers.ts';
+import { reviewKeyAction } from '../../pwa/src/review/keys.ts';
 import { startSsr } from './pwa-ssr-helpers.ts';
 
 const TODAY = '2026-12-18';
 const TAX = '/api/tax/profile';
 const ACCOUNTS = '/api/accounts';
 const SCHEDULED = '/api/scheduled_items?all=1';
-const doc = (id: string) => ({ id, status: 'needs_review', received_on: '2026-12-10', txn_date: '2026-12-10', vendor: id, amount: 100, kind: 'scan', deadline_on: '2026-12-28', days_left: 5, needs_attention_reason: null });
+const doc = (id: string) => ({
+  id,
+  status: 'needs_review',
+  received_on: '2026-12-10',
+  txn_date: '2026-12-10',
+  vendor: id,
+  amount: 100,
+  kind: 'scan',
+  deadline_on: '2026-12-28',
+  days_left: 5,
+  needs_attention_reason: null,
+});
 const card = (id: string) => ({
   card_id: `card-${id}`,
-  surface: { catalogId: 'keihi.catalog/v1', surfaceId: 's', components: [{ id: 'bar', component: 'DecisionBar', actions: ['approve', 'personal', 'duplicate'] }] },
+  surface: {
+    catalogId: 'keihi.catalog/v1',
+    surfaceId: 's',
+    components: [
+      { id: 'image', component: 'ReceiptThumb', document_id: id },
+      { id: 'vendor', component: 'VendorField', name: id, invoice_reg_no: null },
+      { id: 'amount', component: 'AmountField', total: 100, by_rate: [] },
+      {
+        id: 'payment',
+        component: 'PaymentChips',
+        options: [
+          { id: 'cash', label: '現金' },
+          { id: 'card', label: 'カード' },
+        ],
+        selected: 'cash',
+      },
+      { id: 'bar', component: 'DecisionBar', actions: ['approve', 'personal', 'duplicate'] },
+    ],
+  },
   dataModel: {
     document_id: id,
     status: 'needs_review',
     deadline_on: '2026-12-28',
     days_left: 5,
     version: 1,
-    values: { txn_date: null, amount: null, tax_by_rate: [], vendor: null, invoice_reg_no: null, qualified_invoice: false, account_id: null, tax_id: null, payment: null, proration_pct: 100, memo: null },
+    values: {
+      txn_date: TODAY,
+      amount: 100,
+      tax_by_rate: [],
+      vendor: id,
+      invoice_reg_no: null,
+      qualified_invoice: false,
+      account_id: 'A',
+      tax_id: 'taxable_10',
+      payment: 'cash',
+      proration_pct: 100,
+      memo: null,
+    },
     sources: {},
     accounts: [],
     warnings: [],
@@ -125,7 +167,15 @@ async function start(hash: string) {
   const draw = (e: Entry) =>
     render(
       isReview(e.view)
-        ? h(ReviewList, { view: e.view, openId: e.id, onOpen: (x: string) => r.go('review', {}, x), onNext: (x: string) => r.replace('review', {}, x), onClose: r.back, hold: r.hold, onChanged: () => {} })
+        ? h(ReviewList, {
+            view: e.view,
+            openId: e.id,
+            onOpen: (x: string) => r.go('review', {}, x),
+            onNext: (x: string) => r.replace('review', {}, x),
+            onClose: r.back,
+            hold: r.hold,
+            onChanged: () => {},
+          })
         : isMoney(e.view)
           ? h(Money, { today: TODAY, entry: e, router: r } as never)
           : h('p', null, 'その他の画面'),
@@ -170,12 +220,115 @@ describe('遅れた応答と保存していない入力', () => {
   afterEach(async () => {
     close();
     await settle();
-    for (const k of ['tax', 'accounts:new', 'accounts:edit:A1', 'accounts:edit:A2', 'schedule:new', 'schedule:item:S1', 'schedule:item:S2']) stash.clearStash(k);
+    for (const k of ['review:D1', 'review:D2', 'tax', 'accounts:new', 'accounts:edit:A1', 'accounts:edit:A2', 'schedule:new', 'schedule:item:S1', 'schedule:item:S2']) stash.clearStash(k);
     notices.dismissToast();
     net.restore();
   });
 
   describe('確認カード', () => {
+    test('201件目も一覧から開ける', async () => {
+      net.routes['/api/documents?status=review'] = { items: Array.from({ length: 200 }, (_, i) => doc('R' + i)), next_offset: 200 };
+      net.routes['/api/documents?status=review&offset=200'] = { items: [doc('D2')] };
+      await start('#/review');
+      await sees('D2');
+      await click('D2');
+      assert.equal(router.current().id, 'D2');
+    });
+    test('行の選択で URL・画像・編集欄が一緒に替わる。後回しは末尾に移すだけ', async () => {
+      await start('#/review');
+      await sees('D1');
+      await click('D1');
+      assert.equal(router.current().id, 'D1');
+      assert.equal(root.all('input')[0]?.value, 'D1');
+      assert.equal(root.all('img')[0]?.attrs.get('src'), '/api/documents/D1/thumbnail');
+      assert.equal(button('現金')?.attrs.get('aria-checked'), 'true');
+      await click('カード');
+      assert.equal(button('カード')?.attrs.get('aria-checked'), 'true');
+      await click('後回しにする');
+      assert.equal(router.current().id, 'D2');
+      assert.equal(root.all('input')[0]?.value, 'D2');
+      assert.equal(root.all('img')[0]?.attrs.get('src'), '/api/documents/D2/thumbnail');
+      assert.deepEqual(
+        root
+          .all('button')
+          .map((b) => b.attrs.get('data-review'))
+          .filter(Boolean),
+        ['D2', 'D1'],
+      );
+      assert.equal(net.waiting.length, 0);
+    });
+    test('別タブに移っても ID ごとに退避して復元する。明示破棄で消す', async () => {
+      await start('#/review/D1');
+      await sees('重複にする');
+      await type(root.all('input')[0], '修正');
+      await go('more');
+      assert.equal(toast()?.text, '保存せずに閉じました。');
+      assert.equal(toast()?.action?.label, '編集に戻る');
+      toast()?.action?.onClick();
+      await settle();
+      assert.equal(root.all('input')[0]?.value, '修正');
+      assert.ok(stash.peekStash('review:D1'));
+      await click('変更を戻す');
+      await go('more');
+      assert.equal(stash.peekStash('review:D1'), null);
+    });
+    test('409 は自動再送せず自分の取引先と最新の金額を残す。成功時に退避を消す', async () => {
+      await start('#/review/D1');
+      await sees('重複にする');
+      await type(root.all('input')[0], '手入力');
+      await click('この内容で確定する');
+      const fresh = card('D1');
+      fresh.dataModel.values.amount = 500;
+      fresh.dataModel.values.vendor = '他の変更';
+      fresh.dataModel.version++;
+      fresh.card_id = 'latest';
+      net.routes['/api/documents/D1/card'] = fresh;
+      net.reply('/approve', {}, 409);
+      await sees('もう一度確定');
+      assert.equal(net.waiting.length, 0);
+      assert.equal(root.all('input')[0]?.value, '手入力');
+      assert.equal(root.all('input')[1]?.value, '500');
+      await click('この内容で確定する');
+      net.reply('/approve', {});
+      await until(() => router.current().id === 'D2', 'D2');
+      assert.equal(stash.peekStash('review:D1'), null);
+    });
+    test('PC のキー操作は入力、修飾、長押し、変換中を区別する', () => {
+      const key = (key: string, props: Partial<KeyboardEvent> = {}, typing = false) => reviewKeyAction({ key, ...props } as KeyboardEvent, typing, true);
+      assert.equal(key('j'), 1);
+      assert.equal(key('k'), -1);
+      assert.equal(key('j', {}, true), undefined);
+      for (const props of [{ repeat: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { isComposing: true }]) assert.equal(key('k', props), undefined);
+      assert.equal(key('Enter'), 'edit');
+      assert.equal(key('Escape', {}, true), 'close');
+      assert.equal(key('Enter', { metaKey: true }, true), 'approve');
+      assert.equal(key('Enter', { ctrlKey: true }), 'approve');
+    });
+    test('J で移動すると未保存入力を退避し、K で復元する', async () => {
+      const old = window.matchMedia;
+      window.matchMedia = (q) => Object.assign(old(q), { matches: true });
+      try {
+        await start('#/review/D1');
+        await sees('重複にする');
+        await type(root.all('input')[0], '未保存');
+        const key = async (key: string, typing = false) => {
+          for (const f of (document as unknown as FakeNode).listeners.get('keydown') ?? []) f({ key, target: { matches: () => typing }, preventDefault: () => {} });
+          await settle();
+        };
+        await key('j', true);
+        assert.equal(router.current().id, 'D1');
+        await key('j');
+        assert.equal(router.current().id, 'D2');
+        assert.ok(stash.peekStash('review:D1'));
+        await key('k');
+        assert.equal(root.all('input')[0]?.value, '未保存');
+        await key('Escape');
+        assert.equal(router.current().id, undefined);
+        assert.ok(stash.peekStash('review:D1'));
+      } finally {
+        window.matchMedia = old;
+      }
+    });
     test('そのまま待てば、次の領収書に進む', async () => {
       await start('#/review/D1');
       await sees('重複にする');

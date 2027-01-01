@@ -1,14 +1,12 @@
-// 確認カード（docs/mvp-plan.md T2-10、a2ui-review-ui.md §2.1・§3.7）。surface の固定部品だけを描画する。
-// - 文字列はすべて JSX のテキストとして描画する（HTML・URL・画像の参照として扱わない）。画像は自分のサーバーのサムネイルだけ。
-// - 縦 1 画面: 上にサムネイルと金額、中に日付・取引先・科目チップ・支払手段、下（親指の範囲）に確定の大ボタンと私用・重複。
-// - スキャン（dataModel.integrity_checked がある）だけ「欠け・折れ・裏面を確認した」のチェックを出す（T004）。
-//   確認済み（integrity_checked_at がある）ならチェックを入れて押せなくし、横に確認した日を出す（サーバーは上書きしない）。
-// - 辞書や AI の第 1 候補が正しければ 1 タップ（確定）、第 2・第 3 候補は 2 タップ、修正は各行をタップして入力欄。
+// surface で許可された欄と操作だけを描画する。本人の編集は差分で持ち、409 後も最新のカードに重ねる。
 import { useState } from 'preact/hooks';
-import { findComponent, renderableComponents, type DecisionAction } from './catalog.ts';
+import { Button, focusField } from '../ui/Button.tsx';
+import { Choice } from '../ui/Choice.tsx';
+import { clearStash, peekStash, useStash } from '../ui/stash.ts';
+import { findComponent, renderableComponents, type DecisionAction, type TaxCategory } from './catalog.ts';
 import {
   ACTION_LABELS,
-  canApprove,
+  changedValues,
   daysLeftText,
   formatAmount,
   integrityCheckedText,
@@ -22,20 +20,58 @@ import {
   type Values,
 } from './model.ts';
 
-type Props = { card: CardResponse; busy: boolean; onDecide: (action: DecisionAction, draft: Values, integrityChecked?: boolean) => void };
-type Editing = 'amount' | 'date' | 'vendor' | null;
+type Props = {
+  card: CardResponse;
+  saved: boolean;
+  busy: boolean;
+  onDecide: (action: DecisionAction, draft: Values, integrityChecked?: boolean) => void;
+  onReturn: () => void;
+  onLater: () => void;
+};
+type Edit = { changes: Partial<Values>; amount?: string; checked?: boolean };
+export const reviewKey = (id: string) => 'review:' + id;
 
-export function ReviewCard({ card, busy, onDecide }: Props) {
+function Preview({ src }: { src: string }) {
+  const [Zoom, setZoom] = useState<typeof import('./Zoom.tsx').Zoom | null>(null);
+  const [failed, setFailed] = useState(false);
+  if (failed) return <div class="receipt">画像を表示できません。原本を確認してください。</div>;
+  return (
+    <div class="receipt">
+      <img src={src} alt="領収書" onError={() => setFailed(true)} />
+      <button
+        type="button"
+        class="btn"
+        onClick={async () => {
+          try {
+            const mod = await import('./Zoom.tsx');
+            setZoom(() => mod.Zoom);
+          } catch {
+            setFailed(true);
+          }
+        }}
+      >
+        拡大
+      </button>
+      {Zoom && <Zoom src={src} close={() => setZoom(null)} />}
+    </div>
+  );
+}
+
+export function ReviewCard({ card, saved, busy, onDecide, onReturn, onLater }: Props) {
   const comps = renderableComponents(card.surface);
   const dm = card.dataModel;
-  const [draft, setDraft] = useState<Values>(dm.values);
-  const [editing, setEditing] = useState<Editing>(null);
-  const [zoom, setZoom] = useState(false);
-  const [sheet, setSheet] = useState(false);
-  const [query, setQuery] = useState('');
-  const [checked, setChecked] = useState(dm.integrity_checked ?? false);
-  const isScan = dm.integrity_checked !== undefined;
-  const set = (patch: Partial<Values>) => setDraft((d) => ({ ...d, ...patch }));
+  const key = reviewKey(dm.document_id);
+  const [edit, update] = useState<Edit>(() => peekStash<Edit>(key) ?? { changes: {} });
+  const draft = { ...dm.values, ...edit.changes };
+  // 金額は無効な入力途中の文字列も残す。その間は最新値で確定させない。
+  if (edit.amount !== undefined) draft.amount = parseAmount(edit.amount);
+  const checked = !!(dm.integrity_checked_at || dm.integrity_checked || edit.checked);
+  const dirty = Object.keys(edit.changes).length > 0 || edit.checked || edit.amount !== undefined;
+  useStash(saved ? null : key, dirty ? edit : null, onReturn);
+  const set = (patch: Partial<Values>, raw = edit.amount) => {
+    const changes = changedValues(dm.values, { ...draft, ...patch });
+    update({ ...edit, changes, amount: changes.amount === undefined && (!raw || parseAmount(raw) !== null) ? undefined : raw });
+  };
 
   const thumb = findComponent(comps, 'ReceiptThumb');
   const amount = findComponent(comps, 'AmountField');
@@ -45,185 +81,187 @@ export function ReviewCard({ card, busy, onDecide }: Props) {
   const accountSheet = findComponent(comps, 'AccountSheet');
   const payment = findComponent(comps, 'PaymentChips');
   const bar = findComponent(comps, 'DecisionBar');
-  const accountName = (id: string | null) => (id === null ? '―' : (dm.accounts.find((a) => a.id === id)?.name ?? id));
-  const inChips = chips?.candidates.some((c) => c.account_id === draft.account_id) ?? false;
-  // 候補に無い科目（「他の科目…」から選んだもの）が入っている
-  const otherOn = !inChips && draft.account_id !== null;
-  const missing = missingRequired(draft);
-  const filtered = dm.accounts.filter((a) => a.name.includes(query.trim()));
-
+  const missing = missingRequired(draft)[0];
+  const scan = dm.integrity_checked !== undefined;
+  const guide = missing ? FIELD_LABELS[missing] + (['account_id', 'payment', 'tax_id'].includes(missing) ? 'を選んでください' : 'を入力してください') : null;
+  const other = !chips?.candidates.some((c) => c.account_id === draft.account_id);
+  const [query, search] = useState('');
+  const [accountsOpen, expand] = useState(false);
   return (
-    <section class="card">
-      <div class="card-top">
-        {thumb && (
-          <button type="button" class={zoom ? 'thumb thumb-zoom' : 'thumb'} onClick={() => setZoom(!zoom)} aria-label="画像を拡大">
-            <img src={`/api/documents/${encodeURIComponent(thumb.document_id)}/thumbnail`} alt="領収書" />
-          </button>
-        )}
-        <div class="card-head">
-          {amount &&
-            (editing === 'amount' ? (
-              <input
-                class="date amount-input"
-                inputMode="decimal"
-                autoFocus
-                value={draft.amount === null ? '' : String(draft.amount)}
-                onChange={(e) => {
-                  set({ amount: parseAmount((e.currentTarget as HTMLInputElement).value) });
-                  setEditing(null);
+    <>
+      {thumb ? <Preview src={'/api/documents/' + encodeURIComponent(thumb.document_id) + '/thumbnail'} /> : <div class="receipt">原本を確認してください。</div>}
+      <section class="review-form">
+        <fieldset disabled={busy} class="review-fields">
+          <div class="review-info">
+            <span class={isUrgent(dm.days_left) ? 'badge badge-warn' : 'sub'}>{daysLeftText(dm.days_left)}</span>
+            <span class="sub">{dm.deadline_on}</span>
+          </div>
+          {vendor && (
+            <label class="label">
+              取引先（必須）
+              <input id="rv-vendor" class="field" value={draft.vendor ?? ''} maxLength={100} onInput={(e) => set({ vendor: e.currentTarget.value || null })} />
+            </label>
+          )}
+          <div class={(draft.amount ?? 0) >= 10000000 ? 'review-large' : 'review-numbers'}>
+            {date && (
+              <label class="label">
+                日付（必須）
+                <input id="rv-txn_date" class="field" type="date" value={draft.txn_date ?? ''} onInput={(e) => set({ txn_date: e.currentTarget.value || null })} />
+              </label>
+            )}
+            {amount && (
+              <label class="label">
+                金額（円・必須）
+                <input
+                  id="rv-amount"
+                  class="field"
+                  inputMode="numeric"
+                  value={edit.amount ?? draft.amount?.toLocaleString('ja-JP') ?? ''}
+                  onInput={(e) => set({ amount: parseAmount(e.currentTarget.value) }, e.currentTarget.value)}
+                />
+                {amount.by_rate.length > 0 && <span class="sub">{amount.by_rate.map((r) => TAX_LABELS[r.category] + ' ' + formatAmount(r.amount_incl_tax)).join(' / ')}</span>}
+                {dm.warnings.includes('amount_mismatch') && <span class="msg">内訳と合計が一致しません。金額を確認してください。</span>}
+              </label>
+            )}
+          </div>
+          {chips && (
+            <div>
+              <div class="label">科目（必須）</div>
+              <Choice
+                id="rv-account_id"
+                label="科目"
+                options={chips.candidates.map((c) => ({ label: c.name, value: c.account_id }))}
+                value={draft.account_id}
+                onChange={(id) => {
+                  set(
+                    pickCandidate(
+                      draft,
+                      chips.candidates.find((c) => c.account_id === id)!,
+                    ),
+                  );
+                  expand(false);
                 }}
               />
-            ) : (
-              <button type="button" class="amount" onClick={() => setEditing('amount')}>
-                {formatAmount(draft.amount)}
-              </button>
-            ))}
-          {amount && amount.by_rate.length > 0 && (
-            <p class="sub">{amount.by_rate.map((r) => `${TAX_LABELS[r.category]} ${formatAmount(r.amount_incl_tax)}`).join(' / ')}</p>
+              {accountSheet && (
+                <details open={accountsOpen || (other && !!draft.account_id) || !chips.candidates.length} onToggle={(e) => expand(e.currentTarget.open)}>
+                  <summary>他の科目</summary>
+                  <label class="label">
+                    科目を検索
+                    <input class="field" value={query} onInput={(e) => search(e.currentTarget.value)} />
+                  </label>
+                  <label class="label">
+                    科目を選ぶ
+                    <select
+                      id="rv-other"
+                      class="field"
+                      value={other ? (draft.account_id ?? '') : ''}
+                      onChange={(e) => {
+                        const a = dm.accounts.find((x) => x.id === e.currentTarget.value);
+                        if (a) set({ account_id: a.id, tax_id: a.private ? 'out_of_scope' : draft.tax_id });
+                      }}
+                    >
+                      <option value="" disabled>
+                        選んでください
+                      </option>
+                      {dm.accounts
+                        .filter((a) => a.id === draft.account_id || a.name.includes(query.trim()))
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </details>
+              )}
+            </div>
           )}
-          <p class={isUrgent(dm.days_left) ? 'sub urgent' : 'sub'}>{daysLeftText(dm.days_left)}</p>
-          {dm.warnings.includes('amount_mismatch') && <p class="sub urgent">内訳の和が合計と合いません</p>}
-        </div>
-      </div>
-
-      {date && (
-        <div class="row">
-          <span class="label">日付</span>
-          {editing === 'date' ? (
-            <input
-              class="date"
-              type="date"
-              autoFocus
-              value={draft.txn_date ?? ''}
-              onChange={(e) => {
-                const v = (e.currentTarget as HTMLInputElement).value;
-                set({ txn_date: v === '' ? null : v });
-                setEditing(null);
-              }}
-            />
-          ) : (
-            <button type="button" class="row-value" onClick={() => setEditing('date')}>
-              {draft.txn_date ?? '―'}
-            </button>
+          {payment && (
+            <div>
+              <div class="label">支払手段（必須）</div>
+              <Choice id="rv-payment" label="支払手段" options={payment.options.map((o) => ({ value: o.id, label: o.label }))} value={draft.payment} onChange={(payment) => set({ payment })} />
+            </div>
           )}
-        </div>
-      )}
-
-      {vendor && (
-        <div class="row">
-          <span class="label">取引先</span>
-          {editing === 'vendor' ? (
-            <div class="fields">
-              <input class="date" value={draft.vendor ?? ''} maxLength={100} onInput={(e) => set({ vendor: (e.currentTarget as HTMLInputElement).value || null })} />
+          {chips && (
+            <label class="label">
+              税区分（必須）
+              <select id="rv-tax_id" class="field" value={draft.tax_id ?? ''} onChange={(e) => set({ tax_id: e.currentTarget.value as TaxCategory })}>
+                <option value="" disabled>
+                  選んでください
+                </option>
+                {Object.entries(TAX_LABELS).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {vendor && (
+            <label class="label">
+              登録番号
               <input
-                class="date"
-                placeholder="登録番号 T + 13 桁"
+                class="field"
+                id="rv-invoice"
+                placeholder="T と数字13桁"
                 value={draft.invoice_reg_no ?? ''}
                 maxLength={20}
                 onInput={(e) => {
-                  const v = (e.currentTarget as HTMLInputElement).value.trim();
-                  set({ invoice_reg_no: v === '' ? null : v, qualified_invoice: v !== '' });
+                  const v = e.currentTarget.value.trim();
+                  set({ invoice_reg_no: v || null, qualified_invoice: !!v });
                 }}
               />
-              <button type="button" class="btn" onClick={() => setEditing(null)}>
-                閉じる
-              </button>
+            </label>
+          )}
+          {dirty && (
+            <Button
+              onClick={() => {
+                clearStash(key);
+                update({ changes: {} });
+              }}
+            >
+              変更を戻す
+            </Button>
+          )}
+          {scan && <IntegrityCheck checked={checked} checkedAt={dm.integrity_checked_at ?? null} onChange={(checked) => update({ ...edit, checked })} />}
+        </fieldset>
+        {bar && (
+          <div class="review-actions">
+            <p class="sub key-help">⌘ / Ctrl + Enter で確定　Esc で閉じる</p>
+            {bar.actions.includes('approve') && (
+              <Button
+                kind="primary"
+                guide={guide}
+                disabled={busy}
+                onGuide={() => {
+                  if (missing === 'account_id' && !chips?.candidates.length) {
+                    expand(true);
+                    requestAnimationFrame(() => focusField('rv-other'));
+                  } else focusField('rv-' + missing);
+                }}
+                onClick={() => onDecide('approve', draft, scan ? checked : undefined)}
+              >
+                {ACTION_LABELS.approve}
+              </Button>
+            )}
+            <div>
+              {bar.actions
+                .filter((a) => a !== 'approve')
+                .map((a) => (
+                  <Button key={a} disabled={busy} onClick={() => onDecide(a, draft)}>
+                    {ACTION_LABELS[a]}
+                  </Button>
+                ))}
+              <Button disabled={busy} onClick={onLater}>
+                後回しにする
+              </Button>
             </div>
-          ) : (
-            <button type="button" class="row-value" onClick={() => setEditing('vendor')}>
-              {draft.vendor ?? '―'}
-              {draft.invoice_reg_no ? `（${draft.invoice_reg_no}）` : ''}
-            </button>
-          )}
-        </div>
-      )}
-
-      {chips && (
-        <ChipGroup
-          id="card-account"
-          label="科目"
-          options={[
-            ...chips.candidates.map((c) => ({ key: c.account_id, label: c.name, on: draft.account_id === c.account_id, onClick: () => setDraft(pickCandidate(draft, c)) })),
-            ...(accountSheet ? [{ key: 'other', label: otherOn ? accountName(draft.account_id) : '他の科目…', on: otherOn, dialog: true, onClick: () => setSheet(true) }] : []),
-          ]}
-        />
-      )}
-
-      {payment && (
-        <ChipGroup id="card-payment" label="支払手段" options={payment.options.map((o) => ({ key: o.id, label: o.label, on: draft.payment === o.id, onClick: () => set({ payment: o.id }) }))} />
-      )}
-
-      {sheet && accountSheet && (
-        <div class="sheet" role="dialog" aria-label="科目を選ぶ">
-          <input class="date" placeholder="科目を検索" autoFocus value={query} onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)} />
-          <ul class="list sheet-list">
-            {filtered.map((a) => (
-              <li key={a.id}>
-                <button
-                  type="button"
-                  class="btn"
-                  onClick={() => {
-                    set({ account_id: a.id, tax_id: a.private ? 'out_of_scope' : draft.tax_id });
-                    setSheet(false);
-                    setQuery('');
-                  }}
-                >
-                  {a.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button type="button" class="btn" onClick={() => setSheet(false)}>
-            閉じる
-          </button>
-        </div>
-      )}
-
-      {isScan && <IntegrityCheck checked={checked} checkedAt={dm.integrity_checked_at ?? null} onChange={setChecked} />}
-
-      {bar && (
-        <div class="bottom">
-          {missing.length > 0 && bar.actions.includes('approve') && <p class="sub">未入力: {missing.map((f) => FIELD_LABELS[f]).join('・')}</p>}
-          {bar.actions.includes('approve') && (
-            <button type="button" class="btn btn-primary" disabled={busy || !canApprove(draft)} onClick={() => onDecide('approve', draft, isScan ? checked : undefined)}>
-              {ACTION_LABELS.approve}
-            </button>
-          )}
-          <div class="row-btns row-btns-even">
-            {bar.actions
-              .filter((a) => a !== 'approve')
-              .map((a) => (
-                <button type="button" key={a} class="btn" disabled={busy} onClick={() => onDecide(a, draft)}>
-                  {ACTION_LABELS[a]}
-                </button>
-              ))}
           </div>
-        </div>
-      )}
-    </section>
+        )}
+      </section>
+    </>
   );
 }
-
-// 1 つ選ぶボタンの並び（科目・支払手段）。見出しと、選択中（aria-pressed）を出す。hooks を使わない。
-export type ChipOption = { key: string; label: string; on: boolean; dialog?: boolean; onClick: () => void };
-export function ChipGroup({ id, label, options }: { id: string; label: string; options: ChipOption[] }) {
-  return (
-    <div class="pick">
-      <div class="label" id={id}>
-        {label}
-      </div>
-      <div class="chips" role="group" aria-labelledby={id}>
-        {options.map((o) => (
-          <button type="button" key={o.key} class="chip" aria-pressed={o.on} aria-haspopup={o.dialog ? 'dialog' : undefined} onClick={o.onClick}>
-            {o.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// 同等確認のチェック（hooks を使わない。SSR のテスト用に分けている）。
 export function IntegrityCheck({ checked, checkedAt, onChange }: { checked: boolean; checkedAt: string | null; onChange: (v: boolean) => void }) {
   const done = checkedAt !== null;
   return (

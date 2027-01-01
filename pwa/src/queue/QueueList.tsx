@@ -33,7 +33,7 @@ function Row({ item, today, onSave, onRemove }: { item: QueueItem } & Pick<Props
         <span class="item-name">{item.name}</span>
       </div>
       {item.lastError && <p class="msg">{reasonText(item.lastError)}</p>}
-      {editable && <FieldsEditor idp={item.id} fields={fields} today={today} onChange={(patch) => setFields((f) => ({ ...f, ...patch }))} />}
+      {editable && <FieldsEditor rejection={item.lastError} idp={item.id} fields={fields} today={today} onChange={(patch) => setFields((f) => ({ ...f, ...patch }))} />}
       <div class="row-btns">
         {editable && (
           <Button kind="primary" guide={missing?.text} onGuide={() => missing && focusField(`${item.id}-${missing.field}`)} onClick={send}>

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'prea
 import { getJson, sendIngest } from './api.ts';
 import { Capture } from './capture/Capture.tsx';
 import { applyChange, emptyDraft, isDirty, onDay, type Draft } from './capture/draft.ts';
-import { todayLocal } from './capture/form.ts';
+import { todayJst, todayLocal } from './capture/form.ts';
 import { SentList } from './list/SentList.tsx';
 import { Money } from './money/Money.tsx';
 import { More } from './more/More.tsx';
@@ -47,8 +47,9 @@ function App({ router }: { router: Router }) {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const today = todayLocal(new Date());
+  const receivedToday = todayJst(new Date());
   // 撮影の下書き。タブを移っても消えないよう、ここで持つ。
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(today));
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(receivedToday));
   const drafting = isDirty(draft);
   useEffect(() => markUnsaved('capture', drafting), [drafting]);
   const flusher = useMemo(() => createFlusher(idbStore, sendIngest), []);
@@ -124,11 +125,11 @@ function App({ router }: { router: Router }) {
   const reviewCounts = { review: counts?.review, attention: counts?.attention, queue: items?.length, sent: status?.documents?.total };
   return (
     <div class="app">
-      <main>
+      <main class={view === 'review' ? 'review-main' : undefined}>
         {view === 'capture' && (
           <>
             <ScreenHead title="撮影" />
-            <Capture today={today} draft={onDay(draft, today)} onDraft={(f) => setDraft((d) => applyChange(d, f, todayLocal(new Date())))} onQueue={save} />
+            <Capture today={receivedToday} draft={onDay(draft, receivedToday)} onDraft={(f) => setDraft((d) => applyChange(d, f, todayJst(new Date())))} onQueue={save} />
           </>
         )}
         {isReview(view) && (
@@ -138,7 +139,7 @@ function App({ router }: { router: Router }) {
             {(view === 'review' || view === 'attention') && (
               <ReviewList view={view} openId={id} onOpen={(x) => router.go('review', {}, x)} onNext={(x) => router.replace('review', {}, x)} onClose={router.back} hold={router.hold} onChanged={() => void reloadCounts()} />
             )}
-            {view === 'queue' && (items ? <QueueList items={items} today={today} onSave={save} onRemove={remove} onRetry={() => void flush()} /> : <p class="empty">読み込み中…</p>)}
+            {view === 'queue' && (items ? <QueueList items={items} today={receivedToday} onSave={save} onRemove={remove} onRetry={() => void flush()} /> : <p class="empty">読み込み中…</p>)}
             {view === 'sent' && <SentList reloadKey={sentKey} />}
           </>
         )}

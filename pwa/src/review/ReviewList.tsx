@@ -2,12 +2,15 @@
 // - 要確認は期限の近い順（2 営業日以内は強調）。要対応（GET /api/attention）は「要対応」の区分で理由と
 //   「もう一度試す」（retry）・「対応済みにする」（dismiss）を出す（T4-5）。
 // - 項目を押すとカード（#/review/<id>）。確定したら次の要確認を自動で開く（a2ui-review-ui.md §3.7。履歴は置き換える）。区分の切替は ReviewTabs.tsx。
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../api.ts';
 import type { DecisionAction } from './catalog.ts';
 import { ACTION_LABELS, ATTENTION_URL, reasonText, remoteMessages, resolveMessage, resolveUrl, type AttentionAction, type AttentionItem } from './attention.ts';
 import { DocLines, type DocSummary } from '../list/DocLines.tsx';
-import { ReviewCard } from './ReviewCard.tsx';
+import { clearStash } from '../ui/stash.ts';
+import { reviewKeyAction } from './keys.ts';
+import { useWide } from '../money/useWide.ts';
+import { ReviewCard, reviewKey } from './ReviewCard.tsx';
 import { showToast } from '../ui/notices.ts';
 import { daysLeftText, ENDPOINTS, errorText, isUrgent, readFailText, requestBody, type CardResponse, type Values } from './model.ts';
 
@@ -32,13 +35,20 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [listErr, setListErr] = useState('');
-  const opening = useRef<string | undefined>(undefined);
+  const wide = useWide();
+  const [saved, setSaved] = useState(false);
+  // 後回しの順番はこの画面の間だけ保持。再取得後も末尾へ並べる。
+  const [later, setLater] = useState<string[]>([]);
+  const pendingFocus = useRef<{ id: string; field: string } | null>(null);
+  // 同じ ID に戻ったときも、以前の通信結果を採用しない。
+  const request = useRef(0);
+  const listRequest = useRef(0);
+  const rows = Array.isArray(items) ? ordered(items, later) : [];
 
   const load = useCallback(async (): Promise<ListItem[]> => {
-    const [r, a] = await Promise.all([
-      getJson<{ items: ListItem[] }>('/api/documents?status=review'),
-      getJson<{ items: AttentionItem[] }>(ATTENTION_URL),
-    ]);
+    const seq = ++listRequest.current;
+    const [r, a] = await Promise.all([readPages(), getJson<{ items: AttentionItem[] }>(ATTENTION_URL)]);
+    if (seq !== listRequest.current) return [];
     const bad = !r.ok ? r : !a.ok ? a : null;
     setListErr(bad ? readFailText('一覧', bad.status) : '');
     const list = r.ok ? r.data.items : [];
@@ -47,44 +57,140 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
     return list;
   }, []);
 
-  const open = useCallback(async (id: string) => {
+  const open = useCallback(async (id: string, conflict = false) => {
+    const seq = ++request.current;
     const r = await getJson<CardResponse>(`/api/documents/${encodeURIComponent(id)}/card`);
-    if (opening.current !== id) return; // 待っている間に別の書類を開いたか、閉じた
-    if (r.ok) setCard(r.data);
-    else setMsg(readFailText('カード', r.status));
+    if (seq !== request.current) return;
+    if (r.ok) {
+      setCard(r.data);
+      if (conflict) setMsg(errorText(409, null));
+    } else setMsg(readFailText('カード', r.status));
   }, []);
 
-  useEffect(() => {
-    opening.current = openId;
+  useLayoutEffect(() => {
+    if (pendingFocus.current?.id !== openId) pendingFocus.current = null;
     setCard(null);
+    setSaved(false);
     setMsg('');
     if (openId !== undefined) void open(openId);
-  }, [openId, open]);
-  useEffect(() => setMsg(''), [view]);
-
+    return () => {
+      request.current++;
+    };
+  }, [openId, view, open]);
   useEffect(() => {
     void load();
   }, [load]);
 
-  const decide = async (action: DecisionAction, draft: Values, integrityChecked?: boolean) => {
-    if (!card) return;
-    const here = hold();
-    setBusy(true);
-    const id = card.dataModel.document_id;
-    const r = await postJson(`/api/documents/${encodeURIComponent(id)}/${ENDPOINTS[action]}`, requestBody(card.card_id, card.dataModel, draft, integrityChecked));
-    setBusy(false);
-    if (r.status === 200) {
-      onChanged();
-      const next = (await load()).find((x) => x.id !== id);
-      if (!here()) return; // 待っている間に利用者が離れた（同じ書類を開き直していても動かさない）
-      if (next) onNext(next.id);
-      else onClose();
+  const current = card?.dataModel.document_id === openId ? card : null;
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (!current || !target || target.id !== openId) return;
+    pendingFocus.current = null;
+    const field = document.getElementById(target.field);
+    const first = document.querySelector<HTMLElement>('.review-fields input');
+    (field?.matches('input,select') ? field : (field?.querySelector<HTMLElement>('[tabindex="0"]') ?? first))?.focus();
+  }, [current, openId]);
+
+  useEffect(() => {
+    if (!openId) return;
+    if (wide) document.querySelector<HTMLElement>('[data-review][aria-current]')?.scrollIntoView({ block: 'nearest' });
+    else document.querySelector('.review-layout')?.scrollTo(0, 0);
+  }, [openId, wide, items]);
+
+  const select = (id: string) => {
+    if (id === openId) {
+      if (!current && msg) {
+        setMsg('');
+        void open(id);
+      }
       return;
     }
-    const text = errorText(r.status, r.body);
-    if (!here()) return showToast(text);
-    setMsg(text);
-    if (r.status === 409) await open(id);
+    (openId ? onNext : onOpen)(id);
+  };
+  useLayoutEffect(() => {
+    if (!wide || view !== 'review') return;
+    const keydown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      const el = e.target as HTMLElement;
+      const row = el.closest?.<HTMLElement>('[data-review]');
+      if (row && e.key === 'Enter' && (e.repeat || e.isComposing || e.shiftKey || e.altKey)) {
+        e.preventDefault();
+        return;
+      }
+      const typing = el.isContentEditable || !!el.matches?.('textarea,select,input:not([type=radio],[type=checkbox])');
+      const action = reviewKeyAction(e, typing, !!row);
+      if (!action) return;
+      if (action === 'close') {
+        if (openId) {
+          e.preventDefault();
+          onClose();
+        }
+        return;
+      }
+      if (action === 'approve') {
+        e.preventDefault();
+        const button = document.querySelector<HTMLButtonElement>('.review-actions .btn-primary');
+        if (button && !busy && !button.hasAttribute('aria-disabled')) button.click();
+        return;
+      }
+      e.preventDefault();
+      if (action === 'edit') {
+        const id = row?.dataset.review;
+        if (!id) return;
+        if (id === openId && current) document.querySelector<HTMLElement>('.review-fields input')?.focus();
+        else {
+          pendingFocus.current = { id, field: 'rv-vendor' };
+          select(id);
+        }
+        return;
+      }
+      const index = rows.findIndex((x) => x.id === (row?.dataset.review ?? openId));
+      const next = rows[index + action];
+      if (!next) return;
+      const node = document.querySelectorAll<HTMLElement>('[data-review]')[index + action];
+      node?.focus();
+      node?.scrollIntoView({ block: 'nearest' });
+      select(next.id);
+    };
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+  });
+
+  const decide = async (action: DecisionAction, draft: Values, integrityChecked?: boolean) => {
+    if (!current || busy) return;
+    const here = hold();
+    setBusy(true);
+    const id = current.dataModel.document_id;
+    const field = document.activeElement?.closest?.('[id^="rv-"]')?.id;
+    try {
+      const r = await postJson(`/api/documents/${encodeURIComponent(id)}/${ENDPOINTS[action]}`, requestBody(current.card_id, current.dataModel, draft, integrityChecked));
+      if (r.status === 200) {
+        if (here()) setSaved(true);
+        clearStash(reviewKey(id));
+        onChanged();
+        const remaining = ordered(await load(), later).filter((x) => x.id !== id);
+        if (!here()) return;
+        const next = remaining[rows.findIndex((x) => x.id === id)] ?? remaining[0];
+        if (next) {
+          if (wide && field) pendingFocus.current = { id: next.id, field };
+          onNext(next.id);
+        } else onClose();
+        return;
+      }
+      if (!here()) return showToast(r.status === 409 ? 'ほかで更新されました。内容をもう一度確認してください。' : errorText(r.status, r.body));
+      if (r.status === 409) await open(id, true);
+      else setMsg(errorText(r.status, r.body));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const postpone = () => {
+    if (!openId) return;
+    setLater([...later.filter((id) => id !== openId), openId]);
+    const next = rows[rows.findIndex((x) => x.id === openId) + 1] ?? rows.find((x) => x.id !== openId);
+    if (next) onNext(next.id);
+    else onClose();
   };
 
   const resolve = async (documentId: string, action: AttentionAction) => {
@@ -97,23 +203,51 @@ export function ReviewList({ view, openId, onOpen, onNext, onClose, hold, onChan
     await load();
   };
 
-  if (openId !== undefined) {
+  if (view === 'attention')
     return (
       <section class="screen">
-        {msg && <p class="msg">{msg}</p>}
-        {!card && !msg && <p class="empty">読み込み中…</p>}
-        {card && <ReviewCard key={card.card_id} card={card} busy={busy} onDecide={(a, d, ic) => void decide(a, d, ic)} />}
+        {(msg || listErr) && <p class="msg">{msg || listErr}</p>}
+        <AttentionRows list={attention} busy={busy} onResolve={(id, a) => void resolve(id, a)} />
       </section>
     );
-  }
 
   return (
-    <section class="screen">
-      {listErr && <p class="msg">{listErr}</p>}
-      {msg && <p class="msg">{msg}</p>}
-      {view === 'attention' ? <AttentionRows list={attention} busy={busy} onResolve={(id, a) => void resolve(id, a)} /> : <ReviewRows list={items} onOpen={onOpen} />}
-    </section>
+    <>
+      {(msg || listErr) && (
+        <p class="msg" role="alert">
+          {msg || listErr}
+        </p>
+      )}
+      <div class={openId ? 'review-layout detail' : 'review-layout'}>
+        <section class="review-rows">
+          <p class="sub key-help">J / K で移動　Enter で編集</p>
+          <ReviewRows list={Array.isArray(items) ? rows : items} selected={openId} onOpen={select} />
+        </section>
+        {current ? (
+          <ReviewCard key={openId} card={current} busy={busy} saved={saved} onDecide={decide} onLater={postpone} onReturn={() => onOpen(current.dataModel.document_id)} />
+        ) : (
+          <p class="review-placeholder">{openId ? (msg ? '' : '読み込み中…') : rows.length ? '確認する領収書を選んでください。' : ''}</p>
+        )}
+      </div>
+    </>
   );
+}
+
+function ordered(list: ListItem[], later: string[]) {
+  const rank = new Map(later.map((id, i) => [id, i]));
+  return [...list].sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1));
+}
+
+async function readPages() {
+  const items: ListItem[] = [];
+  let offset = 0;
+  for (;;) {
+    const r = await getJson<{ items: ListItem[]; next_offset?: number }>('/api/documents?status=review' + (offset ? '&offset=' + offset : ''));
+    if (!r.ok) return r;
+    items.push(...r.data.items);
+    if (!r.data.next_offset || r.data.next_offset <= offset) return { ok: true as const, data: { items } };
+    offset = r.data.next_offset;
+  }
 }
 
 // 一覧の読み込みの状態。0 件と言うのは、読み終えて空だったときだけ。error の理由は上の msg に出す。
@@ -132,7 +266,7 @@ export function AttentionRows({ list, busy, onResolve }: { list: Loaded<Attentio
             <span class="item-name">受領 {d.received_on}</span>
             <span class="badge badge-warn">要対応</span>
           </div>
-          <p class="sub">{reasonText(d.reason)}</p>
+          <p class="sub">{reasonText(d.reason)}。</p>
           {remoteMessages(d).map((m, i) => (
             <p class="sub" key={i}>
               freee: {m}
@@ -151,15 +285,23 @@ export function AttentionRows({ list, busy, onResolve }: { list: Loaded<Attentio
   );
 }
 
-export function ReviewRows({ list, onOpen }: { list: Loaded<ListItem>; onOpen: (id: string) => void }) {
+export function ReviewRows({ list, selected, onOpen }: { selected?: string; list: Loaded<ListItem>; onOpen: (id: string) => void }) {
   if (list === 'loading') return <p class="empty">読み込み中…</p>;
   if (list === 'error') return null;
-  if (list.length === 0) return <p class="empty">要確認の領収書はありません。</p>;
+  if (list.length === 0)
+    return (
+      <div class="empty">
+        要確認の領収書はありません。新しい領収書を撮影できます。
+        <a class="btn" href="#/capture">
+          撮影へ
+        </a>
+      </div>
+    );
   return (
     <ul class="list">
       {list.map((d) => (
         <li key={d.id}>
-          <button type="button" class="item item-btn" onClick={() => onOpen(d.id)}>
+          <button type="button" class="item item-btn" data-review={d.id} aria-current={selected === d.id ? 'true' : undefined} onClick={() => onOpen(d.id)}>
             <DocLines d={d}>
               <span class={isUrgent(d.days_left) ? 'badge badge-warn' : 'sub nowrap'}>{daysLeftText(d.days_left)}</span>
             </DocLines>
