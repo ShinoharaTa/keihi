@@ -210,7 +210,9 @@ describe('style.css', () => {
     assert.doesNotMatch(rest, /#[0-9a-f]{3,8}\b|rgba?\(/i);
     const names = new Set([...tokens.matchAll(/(--[\w-]+):/g)].map((m) => m[1]!));
     const used = new Set([...rest.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
-    used.delete('--n'); // .seg の列の数（その場で決める）
+    // 色でないその場の値: --n は .seg の列の数、--len はホームの金額の文字数、--pane は編集欄の幅。--k はカテゴリの色で、共通トークンだけを指す。
+    for (const n of ['--n', '--len', '--pane', '--k']) used.delete(n);
+    for (const [, v] of rest.matchAll(/--k: ([^;]+);/g)) assert.match(v!, /^var\(--(cat-\d+|other|line2)\)$/);
     assert.deepEqual(
       [...used].filter((n) => !names.has(n)),
       [],
@@ -243,7 +245,11 @@ describe('style.css', () => {
     assert.match(rule('.notice p'), /overflow-wrap: anywhere/);
     assert.match(rule(".btn[aria-disabled='true']"), /color: var\(--ink2\)[\s\S]*opacity: 1/);
   });
-  test('シートの中のスイッチの枠は縮まない（説明がはみ出さない）', () => {
-    assert.match(rule('.m-switchrow-box'), /flex: none/);
+  test('スイッチの枠は縮まず、説明は枠の中で折り返す', () => {
+    assert.match(rule('.knob'), /flex: none/);
+    assert.match(rule('.switch > span:first-child'), /min-width: 0/);
+  });
+  test('お金の画面だけの旧クラス（m-*）を残さない', () => {
+    assert.doesNotMatch(css, /\.m-[a-z]/);
   });
 });

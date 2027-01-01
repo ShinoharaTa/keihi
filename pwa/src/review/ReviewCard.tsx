@@ -2,7 +2,7 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { Button, focusField } from '../ui/Button.tsx';
 import { Choice } from '../ui/Choice.tsx';
-import { clearStash, peekStash, useStash } from '../ui/stash.ts';
+import { clearStash, peekStash, reloadPage, useStash } from '../ui/stash.ts';
 import { findComponent, renderableComponents, type DecisionAction, type TaxCategory } from './catalog.ts';
 import {
   ACTION_LABELS,
@@ -54,7 +54,15 @@ export function Preview({ src, loadZoom = () => import('./Zoom.tsx') }: { src: s
       >
         拡大
       </button>
-      {zoomError && <p class="zoom-error" role="alert">拡大を開けませんでした。もう一度押してください。</p>}
+      {/* 読み込みに失敗したチャンクは、同じページの中ではもう一度押しても読めない。入力が残っていれば reloadPage が先に確かめる */}
+      {zoomError && (
+        <div class="zoom-error" role="alert">
+          <p>拡大を開けませんでした。ページを再読み込みしてください。</p>
+          <button type="button" class="btn" onClick={reloadPage}>
+            再読み込み
+          </button>
+        </div>
+      )}
       {Zoom && <Zoom src={src} close={() => setZoom(null)} />}
     </div>
   );
@@ -99,7 +107,7 @@ export function ReviewCard({ card, saved, busy, onDecide, onReturn, onLater }: P
       <section class="review-form">
         <fieldset disabled={busy} class="review-fields">
           <div class="review-info">
-            <span class={isUrgent(dm.days_left) ? 'badge badge-warn' : 'sub'}>{daysLeftText(dm.days_left)}</span>
+            <span class={isUrgent(dm.days_left) ? 'badge' : 'sub'}>{daysLeftText(dm.days_left)}</span>
             <span class="sub">期限 {dm.deadline_on}</span>
           </div>
           {vendor && (

@@ -53,12 +53,12 @@ export function MoreView({ today, year, counts, onYear, go }: ViewProps) {
               const n = counts[view] ?? 0;
               return (
                 <li key={view}>
-                  <a href={formatRoute({ view, intent: {} })} onClick={(e) => onLink(e, () => go(view))}>
+                  <a class="menu-row" href={formatRoute({ view, intent: {} })} onClick={(e) => onLink(e, () => go(view))}>
                     <span class="menu-text">
                       <b>{TITLES[view]}</b>
                       <span class="sub">{sub}</span>
                     </span>
-                    {n > 0 && <span class="badge badge-warn">{n}件</span>}
+                    {n > 0 && <span class="badge badge-num">{n}件</span>}
                     <Icon name="next" size={18} />
                   </a>
                 </li>

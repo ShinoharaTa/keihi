@@ -5,6 +5,9 @@ import type { ComponentChildren } from 'preact';
 import { r1, stackBars, type Plot } from '../chart.ts';
 import { Choice } from '../../ui/Choice.tsx';
 import { Icon } from '../../ui/Icons.tsx';
+import { Sheet } from '../../ui/Sheet.tsx';
+import { Fit } from '../Fit.tsx';
+import { Totals as TotalRows } from '../Totals.tsx';
 import { categoryLabel, dayLabel, KIND_LABELS, man, signedYen, TAG_LABELS, TAG_ORDER, yen, type Categories, type Tag, type Txn } from '../model.ts';
 import {
   COL_LABELS,
@@ -26,19 +29,19 @@ import {
 import { categoryColor, categoryRank } from './colors.ts';
 
 const SIDES: readonly Side[] = ['expense', 'income'];
-const count = (n: number) => `${n} 件`;
+const count = (n: number) => `${n}件`;
 
 // 期間の切替（月 / 四半期 / 年 と 前後の矢印）。
 export function PeriodSwitch({ span, label, canNext, onSpan, onShift }: { span: Span; label: string; canNext: boolean; onSpan: (s: Span) => void; onShift: (n: number) => void }) {
   return (
-    <div class="m-an-period">
+    <div class="an-period">
       <Choice label="期間の種類" cols={3} options={SPANS.map((s) => ({ value: s, label: SPAN_LABELS[s] }))} value={span} onChange={onSpan} />
-      <div class="m-an-step">
-        <button type="button" class="m-icon" aria-label="前の期間" onClick={() => onShift(-1)}>
+      <div class="an-step">
+        <button type="button" class="icon-btn" aria-label="前の期間" onClick={() => onShift(-1)}>
           <Icon name="back" size={22} />
         </button>
         <b>{label}</b>
-        <button type="button" class="m-icon" aria-label="次の期間" disabled={!canNext} onClick={() => onShift(1)}>
+        <button type="button" class="icon-btn" aria-label="次の期間" disabled={!canNext} onClick={() => onShift(1)}>
           <Icon name="next" size={22} />
         </button>
       </div>
@@ -49,48 +52,41 @@ export function PeriodSwitch({ span, label, canNext, onSpan, onShift }: { span: 
 // 向き（支出 / 収入）とタグの絞り込み（全部 / 事業 / 私用 / 未設定）。
 export function FilterControls({ side, tag, onSide, onTag }: { side: Side; tag: '' | Tag; onSide: (s: Side) => void; onTag: (t: '' | Tag) => void }) {
   return (
-    <div class="m-col">
-      <span class="m-sub">収支</span>
+    <div class="col">
+      <span class="sub">収支</span>
       <Choice label="収支" cols={2} options={SIDES.map((s) => ({ value: s, label: SIDE_LABELS[s] }))} value={side} onChange={onSide} />
-      <span class="m-sub">タグ</span>
-      <Choice label="タグ" cols={4} options={(['', ...TAG_ORDER] as const).map((t) => ({ value: t, label: t ? TAG_LABELS[t] : 'すべて' }))} value={tag} onChange={onTag} />
+      <span class="sub">タグ</span>
+      <Choice label="タグ" cols={2} options={(['', ...TAG_ORDER] as const).map((t) => ({ value: t, label: t ? TAG_LABELS[t] : 'すべて' }))} value={tag} onChange={onTag} />
     </div>
   );
 }
 
 // 絞り込みのボタンの文言（スマホの帯）。
-export const filterText = (side: Side, tag: '' | Tag) => `${SIDE_LABELS[side]}${tag ? ` · ${TAG_LABELS[tag]}` : ''}`;
+export const filterText = (side: Side, tag: '' | Tag) => `${SIDE_LABELS[side]}${tag ? `・${TAG_LABELS[tag]}` : ''}`;
 
 // 合計（収入・支出・差額と、向きに合ったほうの件数）。
 export function TotalsCard({ t, side, label }: { t: Totals; side: Side; label: string }) {
   return (
-    <section class="m-col" aria-label={`${label}の合計`}>
-      <div class="m-row">
-        <h2 class="m-h2">合計</h2>
-        <span class="m-sub">
+    <section class="panel" aria-label={`${label}の合計`}>
+      <div class="row">
+        <h2>{label}の合計</h2>
+        <span class="sub">
           {SIDE_LABELS[side]} {count(side === 'income' ? t.income_count : t.expense_count)}
         </span>
       </div>
-      <div class="m-tiles3">
-        <div class="m-tile3">
-          <span class="k-in">収入</span>
-          <b>{yen(t.income)}</b>
-        </div>
-        <div class="m-tile3">
-          <span class="k-out">支出</span>
-          <b>{yen(t.expense)}</b>
-        </div>
-        <div class="m-tile3">
-          <span>差額</span>
-          <b>{yen(t.net)}</b>
-        </div>
-      </div>
+      <TotalRows income={t.income} expense={t.expense} net={t.net} />
     </section>
   );
 }
 
-const TREND: Plot = { w: 576, h: 190, l: 8, r: 8, t: 22, b: 40 };
+const TREND: Plot = { w: 576, h: 196, l: 8, r: 8, t: 22, b: 44 };
 const BAR_W = 22;
+// 金額を全部の棒に書くと重なる幅。狭いときは最大・最後・選んだ棒だけ。
+const TREND_LABEL_MIN = 44;
+// 横スクロールの初期位置は新しい期間（右端）。参照を変えないこと（描き直すたびに戻ってしまう）。
+const toLatest = (el: HTMLElement | null) => {
+  if (el) el.scrollLeft = el.scrollWidth;
+};
 
 // 推移（期間ごとのカテゴリの積み上げ）。スマホは横スクロール（最大 12 本）。棒を押すとその期間のドリルダウン。
 export function TrendChart({
@@ -108,34 +104,36 @@ export function TrendChart({
   wide: boolean;
   onPick: (start: string) => void;
 }) {
-  const p = TREND;
   // 段の順は固定（下から固定 13 種の順、未分類が上）。未分類のキーは ''。
   const keys = [...new Set(bars.flatMap((b) => b.segs.map((s) => s.category ?? '')))].sort((a, b) => categoryRank(cats, a || null) - categoryRank(cats, b || null));
   const rows = bars.map((b) => Object.fromEntries(keys.map((k) => [k, b.segs.find((s) => (s.category ?? '') === k)?.amount ?? 0])) as Record<string, number>);
-  const g = stackBars(rows, keys, p);
-  const slot = (p.w - p.l - p.r) / Math.max(1, bars.length);
-  const base = p.h - p.b;
-  const svg = (
-    <svg class="m-svg m-an-trend" role="group" aria-label={`${SIDE_LABELS[side]}の推移`} viewBox={`0 0 ${p.w} ${p.h}`}>
+  const draw = (w: number) => {
+    const p = { ...TREND, w };
+    const g = stackBars(rows, keys, p);
+    const slot = (p.w - p.l - p.r) / Math.max(1, bars.length);
+    const base = p.h - p.b;
+    const top = Math.max(...bars.map((b) => b.amount));
+    return (
+    <svg class="chart" role="group" aria-label={`${SIDE_LABELS[side]}の推移`} width={p.w} height={p.h} viewBox={`0 0 ${p.w} ${p.h}`}>
       {bars.map((b, i) =>
         b.start === selected ? <rect key="sel" class="f-sel" x={r1(g[i]!.cx - slot / 2 + 2)} y="2" width={r1(slot - 4)} height={p.h - 4} rx="6" /> : null,
       )}
       <line class="c-base" x1={p.l} x2={p.w - p.r} y1={base} y2={base} />
       {bars.map((b, i) => (
-        <g key={b.start} class={b.partial ? 'm-an-partial' : undefined}>
+        <g key={b.start} class={b.partial ? 'an-partial' : undefined}>
           {g[i]!.segs.map((s) => (
             <rect key={s.key} class={categoryColor(cats, s.key === '' ? null : s.key)} x={r1(g[i]!.cx - BAR_W / 2)} y={s.y} width={BAR_W} height={s.h} />
           ))}
-          {b.amount > 0 && (
-            <text class="c-fg2" x={g[i]!.cx} y={g[i]!.top - 6} font-size="10" text-anchor="middle">
+          {b.amount > 0 && (slot >= TREND_LABEL_MIN || i === bars.length - 1 || b.start === selected || b.amount === top) && (
+            <text class="c-fg2" x={g[i]!.cx} y={g[i]!.top - 6} text-anchor="middle">
               {man(b.amount)}
             </text>
           )}
-          <text class={b.start === selected ? 'c-fg2 t-b' : 'c-fg2'} x={g[i]!.cx} y={base + 15} font-size="11" text-anchor="middle">
+          <text class={b.start === selected ? 'c-fg2 t-b' : 'c-fg2'} x={g[i]!.cx} y={base + 17} text-anchor="middle">
             {b.short}
           </text>
           {b.yearMark && (
-            <text class="c-axis" x={g[i]!.cx} y={base + 30} font-size="10" text-anchor="middle">
+            <text class="c-axis" x={g[i]!.cx} y={base + 34} text-anchor="middle">
               {b.yearMark}
             </text>
           )}
@@ -144,7 +142,7 @@ export function TrendChart({
       {bars.map((b, i) => (
         <rect
           key={`hit${b.start}`}
-          class="m-hit"
+          class="hit"
           x={r1(g[i]!.cx - slot / 2)}
           y="0"
           width={r1(slot)}
@@ -152,7 +150,7 @@ export function TrendChart({
           fill="transparent"
           tabindex={0}
           role="button"
-          aria-label={`${b.label} ${SIDE_LABELS[side]} ${yen(b.amount)} 円 ${count(b.count)}。明細を見る`}
+          aria-label={`${b.label} ${SIDE_LABELS[side]} ${yen(b.amount)}円 ${count(b.count)}。明細を見る`}
           aria-pressed={b.start === selected}
           onClick={() => onPick(b.start)}
           onKeyDown={(e) => {
@@ -164,31 +162,32 @@ export function TrendChart({
         />
       ))}
     </svg>
-  );
+    );
+  };
   return (
-    <section class="m-card m-pad12 m-gap8" aria-labelledby="m-an-trend">
-      <div class="m-row">
-        <h2 id="m-an-trend" class="m-h2">
+    <section class="panel" aria-labelledby="m-an-trend">
+      <div class="row">
+        <h2 id="m-an-trend">
           {SIDE_LABELS[side]}の推移
         </h2>
-        <span class="m-sub">棒を押すと明細</span>
+        <span class="sub">棒を押すと明細</span>
       </div>
-      {wide ? svg : <div class="m-an-scroll">{svg}</div>}
-      <div class="m-legend" aria-hidden="true">
+      {wide ? <Fit base={TREND.w}>{draw}</Fit> : <div class="an-scroll" ref={toLatest}>{draw(TREND.w)}</div>}
+      <div class="legend" aria-hidden="true">
         {keys.map((k) => (
           <span key={k || 'none'}>
-            <span class={`m-sw ${categoryColor(cats, k === '' ? null : k)}`} />
+            <span class={`sw ${categoryColor(cats, k === '' ? null : k)}`} />
             {categoryLabel(cats, k === '' ? null : k)}
           </span>
         ))}
       </div>
-      {bars.some((b) => b.partial) && <p class="m-sub">薄い棒は、まだ途中か読めていない月がある期間です。</p>}
+      {bars.some((b) => b.partial) && <p class="sub">薄い棒は、まだ途中か読めていない月がある期間です。</p>}
     </section>
   );
 }
 
 const ColBar = ({ cls, pct }: { cls: string; pct: number }) => (
-  <svg class="m-an-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+  <svg class="an-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
     <rect class="f-track" x="0" y="0" width="100" height="6" />
     <rect class={cls} x="0" y="0" width={Math.min(100, pct)} height="6" />
   </svg>
@@ -219,26 +218,26 @@ export function CrossTable({
   onPick: (p: Pick) => void;
 }) {
   const head = (
-    <div class="m-row">
-      <h2 id="m-an-cross" class="m-h2">
+    <div class="row">
+      <h2 id="m-an-cross">
         カテゴリ × 事業/私用（{SIDE_LABELS[side]}）
       </h2>
-      <span class="m-sub">押すと明細</span>
+      <span class="sub">押すと明細</span>
     </div>
   );
   if (cross.rows.length === 0) {
     return (
-      <section class="m-card m-pad12 m-gap8" aria-labelledby="m-an-cross">
+      <section class="panel" aria-labelledby="m-an-cross">
         {head}
-        <p class="m-sub13">この期間の{SIDE_LABELS[side]}はありません。</p>
+        <p class="sub">この期間の{SIDE_LABELS[side]}はありません。</p>
       </section>
     );
   }
   const cellBtn = (c: CrossCell, category: string | null | undefined, k: Col, label: string) => {
-    if (c.amount <= 0) return <span class="m-an-zero">―</span>;
+    if (c.amount <= 0) return <span class="an-zero">—</span>;
     const p = colPick(start, category, k);
     return (
-      <button type="button" class="m-an-cell" aria-pressed={samePick(selected, p)} aria-label={`${label} ${COL_LABELS[k]} ${yen(c.amount)} 円 ${count(c.count)}。明細を見る`} onClick={() => onPick(p)}>
+      <button type="button" class="an-cell" aria-pressed={samePick(selected, p)} aria-label={`${label} ${COL_LABELS[k]} ${yen(c.amount)}円 ${count(c.count)}。明細を見る`} onClick={() => onPick(p)}>
         <b>{yen(c.amount)}</b>
         <span>{count(c.count)}</span>
       </button>
@@ -247,9 +246,9 @@ export function CrossTable({
   if (wide) {
     const cols: Col[] = [...TAG_ORDER, 'all'];
     return (
-      <section class="m-card m-pad12 m-gap8" aria-labelledby="m-an-cross">
+      <section class="panel" aria-labelledby="m-an-cross">
         {head}
-        <table class="m-an-table">
+        <table class="an-table">
           <thead>
             <tr>
               <th scope="col">カテゴリ</th>
@@ -266,7 +265,7 @@ export function CrossTable({
               return (
                 <tr key={r.category ?? 'none'}>
                   <th scope="row">
-                    <span class={`m-sw ${categoryColor(cats, r.category)}`} />
+                    <span class={`sw ${categoryColor(cats, r.category)}`} />
                     {label}
                   </th>
                   {cols.map((k) => (
@@ -275,7 +274,7 @@ export function CrossTable({
                 </tr>
               );
             })}
-            <tr class="m-an-sum">
+            <tr class="an-sum">
               <th scope="row">計</th>
               {cols.map((k) => (
                 <td key={k}>{cellBtn(cross.total[k], undefined, k, '計')}</td>
@@ -289,11 +288,11 @@ export function CrossTable({
   const total = cross.total[col];
   const rows = cross.rows.filter((r) => r.cells[col].amount > 0);
   return (
-    <section class="m-card m-pad12 m-gap8" aria-labelledby="m-an-cross">
+    <section class="panel" aria-labelledby="m-an-cross">
       {head}
       <Choice label="列" cols={4} options={COLS.map((k) => ({ value: k, label: COL_LABELS[k] }))} value={col} onChange={onCol} />
-      {rows.length === 0 && <p class="m-sub13">{COL_LABELS[col]}の{SIDE_LABELS[side]}はありません。</p>}
-      <ul class="m-an-list">
+      {rows.length === 0 && <p class="sub">{COL_LABELS[col]}の{SIDE_LABELS[side]}はありません。</p>}
+      <ul class="an-list">
         {rows.map((r) => {
           const c = r.cells[col];
           const label = categoryLabel(cats, r.category);
@@ -301,26 +300,26 @@ export function CrossTable({
           const pct = share(c.amount, total.amount);
           return (
             <li key={r.category ?? 'none'}>
-              <button type="button" class="m-an-row" aria-pressed={samePick(selected, p)} aria-label={`${label} ${COL_LABELS[col]} ${yen(c.amount)} 円 ${count(c.count)} ${pct}%。明細を見る`} onClick={() => onPick(p)}>
-                <span class="m-an-name">
-                  <span class={`m-sw ${categoryColor(cats, r.category)}`} />
+              <button type="button" class="an-row" aria-pressed={samePick(selected, p)} aria-label={`${label} ${COL_LABELS[col]} ${yen(c.amount)}円 ${count(c.count)} ${pct}%。明細を見る`} onClick={() => onPick(p)}>
+                <span class="an-name">
+                  <span class={`sw ${categoryColor(cats, r.category)}`} />
                   {label}
                 </span>
                 <b>{yen(c.amount)}</b>
-                <span class="m-an-n">{count(c.count)}</span>
-                <span class="m-an-pct">{pct}%</span>
+                <span class="an-n">{count(c.count)}</span>
+                <span class="an-pct">{pct}%</span>
                 <ColBar cls={categoryColor(cats, r.category)} pct={pct} />
               </button>
             </li>
           );
         })}
         {total.amount > 0 && (
-          <li class="m-an-sum">
-            <button type="button" class="m-an-row" aria-pressed={samePick(selected, colPick(start, undefined, col))} aria-label={`計 ${COL_LABELS[col]} ${yen(total.amount)} 円 ${count(total.count)}。明細を見る`} onClick={() => onPick(colPick(start, undefined, col))}>
-              <span class="m-an-name">計</span>
+          <li class="an-sum">
+            <button type="button" class="an-row" aria-pressed={samePick(selected, colPick(start, undefined, col))} aria-label={`計 ${COL_LABELS[col]} ${yen(total.amount)}円 ${count(total.count)}。明細を見る`} onClick={() => onPick(colPick(start, undefined, col))}>
+              <span class="an-name">計</span>
               <b>{yen(total.amount)}</b>
-              <span class="m-an-n">{count(total.count)}</span>
-              <span class="m-an-pct">100%</span>
+              <span class="an-n">{count(total.count)}</span>
+              <span class="an-pct">100%</span>
             </button>
           </li>
         )}
@@ -329,59 +328,58 @@ export function CrossTable({
   );
 }
 
-// ドリルダウンの題「2026 年 11 月 · 食費 · 事業 · 支出」。
+// ドリルダウンの題「2026 年 11 月・食費・事業・支出」。
 export function pickTitle(p: Pick, periodText: string, side: Side, cats: Categories | null): string {
-  return [periodText, p.category === undefined ? 'すべてのカテゴリ' : categoryLabel(cats, p.category), p.tag ? TAG_LABELS[p.tag] : null, SIDE_LABELS[side]].filter(Boolean).join(' · ');
+  return [periodText, p.category === undefined ? 'すべてのカテゴリ' : categoryLabel(cats, p.category), p.tag ? TAG_LABELS[p.tag] : null, SIDE_LABELS[side]].filter(Boolean).join('・');
 }
 
 export type Drill = { items: Txn[]; more: boolean; loading: boolean; msg: string };
 
-// 明細の行（読むだけ。一覧の TxnRow と同じ見た目で、タグの切替は無い。直すのは「明細で開く」から）。
-function DrillRow({ t, cats, today }: { t: Txn; cats: Categories | null; today: string }) {
+// 明細の行（読むだけ。直すのは「明細で開く」から）。題にある条件（事業/私用・カテゴリ）は行に繰り返さない。
+function DrillRow({ t, cats, today, pick }: { t: Txn; cats: Categories | null; today: string; pick: Pick | null }) {
+  const meta = [
+    dayLabel(t.txn_date, today),
+    t.account_name,
+    pick?.category !== undefined ? null : t.excluded && t.transfer_kind ? KIND_LABELS[t.transfer_kind] : categoryLabel(cats, t.category),
+    pick?.tag ? null : TAG_LABELS[t.tag],
+  ];
   return (
-    <li class="m-txn">
-      <div class="m-txn-main">
-        <span class="m-txn-top">
-          <span class="m-txn-name">{t.description}</span>
-          <span class={t.side === 'expense' ? 'm-amt m-amt-out' : 'm-amt m-amt-in'}>{signedYen(t.side, t.amount)}</span>
-        </span>
-        <span class="m-txn-meta">
-          <span>{dayLabel(t.txn_date, today)}</span>
-          <span>{t.account_name}</span>
-          <span class="m-cat">{t.excluded && t.transfer_kind ? KIND_LABELS[t.transfer_kind] : categoryLabel(cats, t.category)}</span>
-          <span class={`m-tag m-tag-${t.tag}`}>{TAG_LABELS[t.tag]}</span>
-        </span>
-      </div>
+    <li class="menu-row">
+      <span class="menu-text">
+        <span class="line-name">{t.description}</span>
+        <span class="sub">{meta.filter(Boolean).join('・')}</span>
+      </span>
+      <span class={t.side === 'expense' ? 'amount' : 'amount income'}>{signedYen(t.side, t.amount)}</span>
     </li>
   );
 }
 
 // ドリルダウンの一覧（最初の 1 ページ +「もっと見る」）。上に集計の金額と件数、下に「明細で開く」。
-export function DrillList({ cell, drill, cats, today, onMore }: { cell: CrossCell; drill: Drill; cats: Categories | null; today: string; onMore: () => void }) {
+export function DrillList({ cell, drill, cats, today, pick = null, onMore }: { pick?: Pick | null; cell: CrossCell; drill: Drill; cats: Categories | null; today: string; onMore: () => void }) {
   return (
     <>
-      <div class="m-sumline">
+      <div class="row num">
         <span>集計 {count(cell.count)}</span>
         <span>
-          合計 <b>{yen(cell.amount)}</b>
+          合計 <b>{yen(cell.amount)}円</b>
         </span>
       </div>
-      {drill.msg && <p class="m-msg">{drill.msg}</p>}
+      {drill.msg && <p class="msg">{drill.msg}</p>}
       {drill.items.length > 0 && (
-        <ul class="m-txns">
+        <ul class="menu menu-flat">
           {drill.items.map((t) => (
-            <DrillRow key={t.id} t={t} cats={cats} today={today} />
+            <DrillRow key={t.id} t={t} cats={cats} today={today} pick={pick} />
           ))}
         </ul>
       )}
       {drill.loading ? (
-        <p class="m-empty">読み込み中…</p>
+        <p class="empty">読み込み中…</p>
       ) : drill.more ? (
-        <button type="button" class="m-link m-link-center" onClick={onMore}>
+        <button type="button" class="link" onClick={onMore}>
           もっと見る
         </button>
       ) : (
-        drill.items.length === 0 && !drill.msg && <p class="m-empty">明細はありません。</p>
+        drill.items.length === 0 && !drill.msg && <p class="empty">明細はありません。</p>
       )}
     </>
   );
@@ -390,12 +388,12 @@ export function DrillList({ cell, drill, cats, today, onMore }: { cell: CrossCel
 // PC の右の列。選ぶ前は案内だけ。
 export function DrillPane({ title, children, onTxns }: { title: string | null; children?: ComponentChildren; onTxns: () => void }) {
   return (
-    <aside class="m-card m-pad12 m-gap8 m-an-drill" aria-labelledby="m-an-drill">
-      <h2 id="m-an-drill" class="m-h2">
+    <aside class="panel an-drill" aria-labelledby="m-an-drill">
+      <h2 id="m-an-drill">
         {title ?? '明細'}
       </h2>
       {title === null ? (
-        <p class="m-sub13">推移の棒か表のセルを押すと、ここに明細が出ます。</p>
+        <p class="sub">推移の棒か表のセルを押すと、ここに明細が出ます。</p>
       ) : (
         <>
           {children}
@@ -405,28 +403,6 @@ export function DrillPane({ title, children, onTxns }: { title: string | null; c
         </>
       )}
     </aside>
-  );
-}
-
-// スマホのボトムシート（ドリルダウン・絞り込み）。
-export function Sheet({ id, title, foot, children, onClose }: { id: string; title: string; foot?: ComponentChildren; children: ComponentChildren; onClose: () => void }) {
-  return (
-    <>
-      <div class="m-scrim" onClick={onClose} />
-      <section class="m-sheet" role="dialog" aria-modal="true" aria-labelledby={id}>
-        <div class="m-grip" aria-hidden="true">
-          <span />
-        </div>
-        <div class="m-sheet-head">
-          <h2 id={id}>{title}</h2>
-          <button type="button" class="m-icon" aria-label="閉じる" onClick={onClose}>
-            <Icon name="close" size={22} />
-          </button>
-        </div>
-        <div class="m-sheet-body">{children}</div>
-        {foot && <div class="m-sheet-foot">{foot}</div>}
-      </section>
-    </>
   );
 }
 
@@ -474,28 +450,28 @@ export function AnalysisView(p: AnalysisProps) {
       <CrossTable cross={p.view.cross} start={p.start} side={p.side} cats={p.cats} col={p.col} selected={p.pick} wide={p.wide} onCol={p.onCol} onPick={p.onPick} />
     </>
   ) : (
-    !p.msg && <p class="m-empty">読み込み中…</p>
+    !p.msg && <p class="empty">読み込み中…</p>
   );
-  const drill = p.pick && p.drill && p.pickCell ? <DrillList cell={p.pickCell} drill={p.drill} cats={p.cats} today={p.today} onMore={p.onMore} /> : null;
+  const drill = p.pick && p.drill && p.pickCell ? <DrillList pick={p.pick} cell={p.pickCell} drill={p.drill} cats={p.cats} today={p.today} onMore={p.onMore} /> : null;
   const period = <PeriodSwitch span={p.span} label={p.label} canNext={p.canNext} onSpan={p.onSpan} onShift={p.onShift} />;
   const filters = <FilterControls side={p.side} tag={p.tag} onSide={p.onSide} onTag={p.onTag} />;
   const manage = (
-    <button type="button" class="btn m-an-manage" onClick={p.onCategories}>
+    <button type="button" class="btn btn-start" onClick={p.onCategories}>
       カテゴリ管理
     </button>
   );
   if (p.wide) {
     return (
-      <div class="m-an-cols">
-        <div class="m-an-left">
-          <div class="m-card m-pad12 m-gap8">
+      <div class="an-cols">
+        <div class="an-left">
+          <div class="panel">
             {period}
             {filters}
           </div>
           {manage}
         </div>
-        <div class="m-an-center">
-          {p.msg && <p class="m-msg">{p.msg}</p>}
+        <div class="an-center">
+          {p.msg && <p class="msg">{p.msg}</p>}
           {center}
         </div>
         <DrillPane title={p.pick ? p.pickTitle : null} onTxns={p.onTxns}>
@@ -506,9 +482,9 @@ export function AnalysisView(p: AnalysisProps) {
   }
   return (
     <>
-      <div class="m-an-band">
+      <div class="an-band">
         {period}
-        <div class="m-an-bandrow">
+        <div class="chips">
           <button type="button" class="btn" aria-haspopup="dialog" onClick={() => p.onFilter(true)}>
             <Icon name="filter" size={18} />
             {filterText(p.side, p.tag)}
@@ -516,8 +492,8 @@ export function AnalysisView(p: AnalysisProps) {
           {manage}
         </div>
       </div>
-      <div class="m-main">
-        {p.msg && <p class="m-msg">{p.msg}</p>}
+      <div class="screen">
+        {p.msg && <p class="msg">{p.msg}</p>}
         {center}
       </div>
       {p.filterOpen && (
@@ -530,7 +506,7 @@ export function AnalysisView(p: AnalysisProps) {
           id="m-an-drill"
           title={p.pickTitle ?? '明細'}
           foot={
-            <button type="button" class="btn btn-primary m-an-full" onClick={p.onTxns}>
+            <button type="button" class="btn btn-primary btn-wide" onClick={p.onTxns}>
               明細で開く
             </button>
           }

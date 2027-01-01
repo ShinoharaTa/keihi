@@ -27,6 +27,7 @@ import {
   needsSettlement,
   settlementChoices,
   shortTime,
+  syncErrorText,
   syncText,
   TAG_LABELS,
   TAG_ORDER,
@@ -58,8 +59,8 @@ function CsvImport({ a, idp, outcome, disabled, onImport }: { a: Account; idp: s
   const paypay = a.kind === 'paypay';
   const r = outcome?.result;
   return (
-    <div class="m-acct-csv">
-      <label class={disabled || outcome?.busy ? 'm-csv-pick m-csv-pick-off' : 'm-csv-pick'} for={`${idp}-csv`}>
+    <div class="acct-body">
+      <label class={disabled || outcome?.busy ? 'btn csv-pick off' : 'btn csv-pick'} for={`${idp}-csv`}>
         <Icon name="upload" size={18} />
         {outcome?.busy ? '取り込み中…' : paypay ? 'PayPay の CSV を取り込む' : 'CSV を取り込む'}
         <input
@@ -74,22 +75,22 @@ function CsvImport({ a, idp, outcome, disabled, onImport }: { a: Account; idp: s
           }}
         />
       </label>
-      <p class="m-sub">{paypay ? 'PayPay アプリ → 取引履歴 → CSV で書き出したファイル。' : ''}重なる期間は自動で重複を除きます。</p>
+      <p class="sub">{paypay ? 'PayPay アプリ → 取引履歴 → CSV で書き出したファイル。' : ''}重なる期間は自動で重複を除きます。</p>
       {outcome?.fail && (
-        <p class="m-msg" role="status">
+        <p class="msg" role="status">
           {outcome.fail}
         </p>
       )}
       {r && (
-        <div class="m-msg m-csv-result" role="status">
+        <div class="msg col" role="status">
           <b>取り込みました。</b>
           <span>{importSummary(r)}</span>
           {r.errors.length > 0 && (
-            <ul class="m-csv-errs">
+            <ul class="csv-errs">
               {r.errors.slice(0, CSV_ERRORS_SHOWN).map((e) => (
                 <li key={e.line}>{csvRowError(e)}</li>
               ))}
-              {r.errors.length > CSV_ERRORS_SHOWN && <li>ほか {r.errors.length - CSV_ERRORS_SHOWN} 件</li>}
+              {r.errors.length > CSV_ERRORS_SHOWN && <li>ほか {r.errors.length - CSV_ERRORS_SHOWN}件</li>}
             </ul>
           )}
         </div>
@@ -119,19 +120,19 @@ export function CsvAccountForm({
   onReset?: () => void;
 }) {
   return (
-    <section class="m-card m-gap12" aria-labelledby="m-newacct-h">
-      <h2 id="m-newacct-h" class="m-h3">
+    <section class="panel" aria-labelledby="m-newacct-h">
+      <h2 id="m-newacct-h">
         CSV だけの口座を追加
       </h2>
-      <label class="m-field-wrap" for="m-newacct-name">
-        <span class="m-label">名前</span>
-        <input id="m-newacct-name" class="m-field" maxLength={TEXT_MAX} placeholder="例: PayPay 残高" value={draft.name} onInput={(e) => onChange({ ...draft, name: e.currentTarget.value })} />
+      <label class="field-wrap" for="m-newacct-name">
+        <span class="label">名前</span>
+        <input id="m-newacct-name" class="field" maxLength={TEXT_MAX} placeholder="例: PayPay 残高" value={draft.name} onInput={(e) => onChange({ ...draft, name: e.currentTarget.value })} />
       </label>
-      <fieldset class="m-fs m-fs-sm">
+      <fieldset class="group">
         <legend>種別</legend>
         <Choice label="種別" cols={3} options={CSV_ACCOUNT_KINDS.map((k) => ({ value: k.kind, label: k.label }))} value={draft.kind} onChange={(kind) => onChange({ ...draft, kind })} />
       </fieldset>
-      <div class="m-grid2">
+      <div class="row-btns">
         <button type="button" class="btn btn-primary" disabled={busy || !draft.name.trim()} onClick={onSave}>
           追加
         </button>
@@ -148,13 +149,13 @@ export function CsvAccountForm({
 
 export function Switch({ label, sub, checked, onChange }: { label: string; sub?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label class="m-switchrow">
+    <label class="switch">
       <span>
-        <b class="m-fs14">{label}</b>
-        {sub && <span class="m-sub">{sub}</span>}
+        <b class="small">{label}</b>
+        {sub && <span class="sub">{sub}</span>}
       </span>
       <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
-      <span class="m-knob" aria-hidden="true" />
+      <span class="knob" aria-hidden="true" />
     </label>
   );
 }
@@ -162,9 +163,9 @@ export function Switch({ label, sub, checked, onChange }: { label: string; sub?:
 function SettlementFields({ draft, accounts, idp, onChange }: { draft: AccountDraft; accounts: Account[]; idp: string; onChange: (d: AccountDraft) => void }) {
   return (
     <>
-      <label class="m-field-wrap" for={`${idp}-from`}>
-        <span class="m-label">引落元の口座</span>
-        <select id={`${idp}-from`} class="m-field" value={draft.card_settlement_account_id} onChange={(e) => onChange({ ...draft, card_settlement_account_id: e.currentTarget.value })}>
+      <label class="field-wrap" for={`${idp}-from`}>
+        <span class="label">引落元の口座</span>
+        <select id={`${idp}-from`} class="field" value={draft.card_settlement_account_id} onChange={(e) => onChange({ ...draft, card_settlement_account_id: e.currentTarget.value })}>
           <option value="">選んでください</option>
           {settlementChoices(accounts).map((a) => (
             <option key={a.id} value={a.id}>
@@ -173,17 +174,17 @@ function SettlementFields({ draft, accounts, idp, onChange }: { draft: AccountDr
           ))}
         </select>
       </label>
-      <label class="m-field-wrap" for={`${idp}-pat`}>
-        <span class="m-label">銀行明細の摘要に出る文字</span>
+      <label class="field-wrap" for={`${idp}-pat`}>
+        <span class="label">銀行明細の摘要に出る文字</span>
         <input
           id={`${idp}-pat`}
-          class="m-field"
+          class="field"
           maxLength={TEXT_MAX}
           placeholder="例: ミツイスミトモ"
           value={draft.card_settlement_pattern}
           onInput={(e) => onChange({ ...draft, card_settlement_pattern: e.currentTarget.value })}
         />
-        <span class="m-sub">銀行明細の摘要に含まれる文字を入れてください（伸ばし棒「ー」は不要です）。</span>
+        <span class="sub">銀行明細の摘要に含まれる文字を入れてください（伸ばし棒「ー」は不要です）。</span>
       </label>
     </>
   );
@@ -234,33 +235,33 @@ export function AccountCard({
   const stopped = linkStopped(remote);
   const subs = [
     ACCOUNT_KIND_LABELS[a.kind] ?? a.kind,
-    a.source === 'csv' ? (s?.last_csv_at ? `CSV · 最後の取り込み ${md(s.last_csv_at.slice(0, 10))}` : 'CSV · まだ取り込んでいません') : `同期 ${shortTime(s?.last_ok_at ?? null, today)}`,
-    link ? `freee 連携 ${link}${checked ?? ''}${remoteAt ? ` · 最終取得 ${shortTime(remoteAt, today)}` : ''}` : null,
-    s?.backfill_done_until ? `過去分 ${s.backfill_done_until.slice(0, 7)} まで済み` : null,
+    a.source === 'csv' ? (s?.last_csv_at ? `CSV・最後の取り込み ${md(s.last_csv_at.slice(0, 10))}` : 'CSV・まだ取り込んでいません') : `同期 ${shortTime(s?.last_ok_at ?? null, today)}`,
+    link ? `freee 連携 ${link}${checked ?? ''}${remoteAt ? `・最終取得 ${shortTime(remoteAt, today)}` : ''}` : null,
+    s?.backfill_done_until ? `過去分 ${s.backfill_done_until.slice(0, 7)}まで済み` : null,
     a.active ? null : '無効',
   ].filter(Boolean);
   return (
-    <article class={fix || s?.last_error || stopped ? 'm-acct m-acct-warn' : 'm-acct'} aria-labelledby={`${idp}-name`}>
-      <button type="button" class="m-acct-head" aria-expanded={open} onClick={() => onOpen(!open)}>
-        <span class="m-acct-icon">
+    <article class="acct" aria-labelledby={`${idp}-name`}>
+      <button type="button" class="acct-head" aria-expanded={open} onClick={() => onOpen(!open)}>
+        <span class="acct-icon">
           <Icon name={KIND_ICON[a.kind] ?? 'bank'} />
         </span>
-        <span class="m-acct-text">
+        <span class="menu-text">
           <b id={`${idp}-name`}>{a.name}</b>
-          <span class="m-sub">{subs.join(' · ')}</span>
+          <span class="sub">{subs.join('・')}</span>
           {s?.last_error && (
-            <span class="m-sub m-err">
-              同期エラー: {s.last_error}（{shortTime(s.last_sync_at, today)}）
+            <span class="sub warn-text">
+              {syncErrorText(s.last_error)}（{shortTime(s.last_sync_at, today)}）
             </span>
           )}
-          {stopped && <span class="m-sub m-err">freee の口座連携が止まっています（{link}）。freee の「口座」画面で確認してください。</span>}
+          {stopped && <span class="sub warn-text">freee の口座連携が止まっています（{link}）。freee の「口座」画面で確認してください。</span>}
         </span>
-        <span class="m-acct-bal">
+        <span class="acct-bal">
           {a.kind === 'card' && usage !== undefined ? (
             <>
               {usage > 0 ? yen(-usage) : '0'}
               <br />
-              <span class="m-sub">今月の利用</span>
+              <span class="sub">今月の利用</span>
             </>
           ) : a.latest_balance ? (
             yen(a.latest_balance.balance)
@@ -270,16 +271,16 @@ export function AccountCard({
           {!(a.kind === 'card' && usage !== undefined) && a.latest_balance && (
             <>
               <br />
-              <span class="m-sub">{md(a.latest_balance.as_of_date)} 時点</span>
+              <span class="sub">{md(a.latest_balance.as_of_date)} 時点</span>
             </>
           )}
         </span>
       </button>
       {a.source === 'csv' && <CsvImport a={a} idp={idp} outcome={csv} disabled={busy} onImport={onImport} />}
       {fix && !open && (
-        <div class="m-acct-fix">
-          <p class="m-fs14">
-            <b class="m-warn-text">引落の設定が済んでいません。</b>引落元の口座と摘要の文字の両方が要ります。無いあいだは、カードの利用と銀行の引落が両方とも支出に入ります。
+        <div class="acct-fix">
+          <p class="small">
+            <b class="warn-text">引落の設定が済んでいません。</b>引落元の口座と摘要の文字の両方が要ります。無いあいだは、カードの利用と銀行の引落が両方とも支出に入ります。
           </p>
           <SettlementFields draft={draft} accounts={accounts} idp={`${idp}-fix`} onChange={(d) => onDraft(d)} />
           <button type="button" class="btn btn-primary btn-big" disabled={busy || !draft.card_settlement_account_id || !draft.card_settlement_pattern.trim()} onClick={onSave}>
@@ -288,19 +289,19 @@ export function AccountCard({
         </div>
       )}
       {open && (
-        <div class="m-acct-body">
-          <fieldset class="m-fs m-fs-sm">
+        <div class="acct-body">
+          <fieldset class="group">
             <legend>既定のタグ</legend>
             <Choice label="既定のタグ" cols={3} options={TAG_ORDER.map((t) => ({ value: t, label: TAG_SEG_LABELS[t] }))} value={draft.default_tag} onChange={(t) => onDraft({ ...draft, default_tag: t })} />
           </fieldset>
           <Switch label="見通しに含める" sub="残高と予定にない支出の目安に入れる" checked={draft.include_in_cashflow} onChange={(v) => onDraft({ ...draft, include_in_cashflow: v })} />
-          <fieldset class="m-fs m-fs-sm">
+          <fieldset class="group">
             <legend>AI に見せる範囲</legend>
             <Choice label="AI に見せる範囲" cols={3} options={VISIBILITY_ORDER.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }))} value={draft.mcp_visibility} onChange={(v) => onDraft({ ...draft, mcp_visibility: v })} />
           </fieldset>
           <Switch label="有効" sub="切ると同期と集計から外れます" checked={draft.active} onChange={(v) => onDraft({ ...draft, active: v })} />
           {a.kind === 'card' && <SettlementFields draft={draft} accounts={accounts} idp={idp} onChange={onDraft} />}
-          <div class="m-grid2">
+          <div class="row-btns">
             <button type="button" class="btn btn-primary" disabled={busy || !dirty} onClick={onSave}>
               保存
             </button>
@@ -507,24 +508,24 @@ export function Accounts({
   return (
     <>
       <ScreenHead title="口座" onBack={onBack} />
-      <div class="m-main m-gap12">
-        <section class="m-card m-sync" aria-label="同期">
-          <div>
+      <div class="screen">
+        <section class="panel" aria-label="同期">
+          <div class="row">
             <b>最終同期 {shortTime(lastOk, today)}</b>
-            <span class="m-sub">毎朝自動で同期します（手動の同期は 10 分間隔）。</span>
-          </div>
           <button type="button" class="btn btn-accent" disabled={busy} onClick={() => void sync()}>
             <Icon name="sync" size={18} />
             今すぐ同期
           </button>
+          </div>
+          <p class="sub">毎朝自動で同期します（手動の同期は10分間隔）。</p>
         </section>
         {msg && (
-          <p class="m-msg" role="status">
+          <p class="msg" role="status">
             {msg}
           </p>
         )}
         {accounts.length === 0 && (
-          <p class="m-empty">{accountsText(accountsState)}</p>
+          <p class="empty">{accountsText(accountsState)}</p>
         )}
         <AccountsView
           rows={withStatus(accounts, status)}
@@ -564,7 +565,7 @@ export function Accounts({
             }}
           />
         ) : (
-          <button type="button" class="m-link m-link-center" onClick={() => setAdding(peekStash<NewCsvAccount>(NEW) ?? NEW_CSV)}>
+          <button type="button" class="link" onClick={() => setAdding(peekStash<NewCsvAccount>(NEW) ?? NEW_CSV)}>
             CSV だけの口座を追加
           </button>
         )}

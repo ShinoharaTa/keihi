@@ -7,8 +7,8 @@ import { CATEGORY_COLORS, CATEGORY_LABEL_MAX } from './model.ts';
 export type CategoryDraft = { label: string; color: number; error: string };
 export const newCategoryDraft = (color = 0): CategoryDraft => ({ label: '', color, error: '' });
 
-// 色の点（明細の TagSheet・一括の CategoryPicker・カテゴリ管理の行）。cls は colors.ts の categoryColor。
-export const Dot = ({ cls }: { cls: string }) => <span class={`m-dot ${cls}`} aria-hidden="true" />;
+// 色の点（明細の 編集欄・一括の CategoryPicker・カテゴリ管理の行）。cls は colors.ts の categoryColor。
+export const Dot = ({ cls }: { cls: string }) => <span class={`dot ${cls}`} aria-hidden="true" />;
 
 export function CategoryForm({
   idp,
@@ -37,18 +37,18 @@ export function CategoryForm({
 }) {
   return (
     <form
-      class="m-catform"
+      class="form"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit();
       }}
     >
       {showLabel && (
-        <label class="m-field-wrap" for={`${idp}-label`}>
-          <span class="m-label">名前（{CATEGORY_LABEL_MAX} 字まで）</span>
+        <label class="field-wrap" for={`${idp}-label`}>
+          <span class="label">名前（{CATEGORY_LABEL_MAX}字まで）</span>
           <input
             id={`${idp}-label`}
-            class="m-field"
+            class="field"
             maxLength={CATEGORY_LABEL_MAX}
             placeholder="例: ペット"
             value={draft.label}
@@ -57,9 +57,9 @@ export function CategoryForm({
         </label>
       )}
       {showColor && (
-        <fieldset class="m-fs m-fs-sm">
+        <fieldset class="group">
           <legend>色</legend>
-          <div class="m-colors">
+          <div class="colors">
             {Array.from({ length: CATEGORY_COLORS }, (_, i) => (
               <button type="button" key={i} class={colorClass(categoryId, i)} aria-label={`色 ${i + 1}`} aria-pressed={draft.color === i} onClick={() => onDraft({ ...draft, color: i, error: '' })} />
             ))}
@@ -67,11 +67,11 @@ export function CategoryForm({
         </fieldset>
       )}
       {draft.error && (
-        <p class="m-msg" role="alert">
+        <p class="msg" role="alert">
           {draft.error}
         </p>
       )}
-      <div class="m-grid2">
+      <div class="row-btns">
         <button type="button" class="btn" disabled={busy} onClick={onCancel}>
           やめる
         </button>

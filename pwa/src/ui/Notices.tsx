@@ -4,6 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './Icons.tsx';
 import { dismissToast, noticeState, splitWarnings, subscribeNotices, type Toast, type Warning } from './notices.ts';
 
+const Act = ({ w }: { w: Warning }) =>
+  w.action ? (
+    <button type="button" class="notice-act" onClick={w.action.onClick}>
+      {w.action.label}
+    </button>
+  ) : null;
+
 // 描画だけ（hooks を使わない。SSR のテスト用に分けている）。
 export function WarningBand({ warnings, open, onToggle }: { warnings: readonly Warning[]; open: boolean; onToggle: () => void }) {
   const { first, rest } = splitWarnings(warnings);
@@ -11,6 +18,7 @@ export function WarningBand({ warnings, open, onToggle }: { warnings: readonly W
   return (
     <div class="notice notice-warn">
       <p>{first.text}</p>
+      <Act w={first} />
       {rest.length > 0 && (
         <button type="button" class="notice-act" aria-expanded={open} aria-controls="notice-rest" onClick={onToggle}>
           {open ? '閉じる' : `ほか${rest.length}件`}
@@ -19,7 +27,10 @@ export function WarningBand({ warnings, open, onToggle }: { warnings: readonly W
       {open && rest.length > 0 && (
         <ul id="notice-rest" tabIndex={0} aria-label="ほかの警告">
           {rest.map((w) => (
-            <li key={w.id}>{w.text}</li>
+            <li key={w.id}>
+              <span>{w.text}</span>
+              <Act w={w} />
+            </li>
           ))}
         </ul>
       )}
@@ -44,7 +55,7 @@ export function ToastBand({ toast, onClose }: { toast: Toast; onClose: () => voi
           {action.label}
         </button>
       ) : (
-        <button type="button" class="notice-act notice-close" aria-label="通知を閉じる" onClick={onClose}>
+        <button type="button" class="notice-act" aria-label="通知を閉じる" onClick={onClose}>
           <Icon name="close" size={18} />
         </button>
       )}

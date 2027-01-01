@@ -1,6 +1,6 @@
 // 見通し（モック Forecast。GET /api/cashflow?months=36、src/cashflow/forecast.ts）。台帳（GET /api/scheduled_items?all=1）で予定の分類を引く。
 // 上から 結論（不足する月 / 足りる。cut_per_month_to_survive があれば「月 n 円減らせば足りる」）→ 警告 → 36 か月の折れ線（残す額の帯・足りない期間・
-// 税金・保険・車の印。押すとその月の行へ）→ 計算の前提 → 月ごとの行（年ごとに折りたたむ。1 年目だけ開く。税・保険の見積もりの項目に「 · 見積」）。
+// 税金・保険・車の印。押すとその月の行へ）→ 計算の前提 → 月ごとの行（年ごとに折りたたむ。1 年目だけ開く。税・保険の見積もりの項目に「・見積」）。
 import { useEffect, useState } from 'preact/hooks';
 import { getJson } from '../api.ts';
 import { ForecastChart } from './Charts.tsx';
@@ -33,40 +33,40 @@ const rowId = (m: string) => `m-f-${m}`;
 function YearBlock({ g, marks, flat, open, onToggle }: { g: YearGroup; marks: MonthMarks[]; flat: boolean; open: boolean; onToggle: () => void }) {
   const short = g.shortCount > 0;
   return (
-    <div class={`m-year${short ? ' m-year-short' : ''}${open ? ' m-year-open' : ''}`}>
-      <button type="button" class="m-yearbtn" aria-expanded={open} onClick={onToggle}>
+    <div class={`year${short ? ' year-short' : ''}${open ? ' year-open' : ''}`}>
+      <button type="button" class="year-btn" aria-expanded={open} onClick={onToggle}>
         <span>
           <b>
-            {g.index + 1} 年目 {g.from}〜{g.to}
+            {g.index + 1}年目 {g.from}〜{g.to}
           </b>
-          <span class={short ? 'm-sub m-warn-text t-b' : 'm-sub'}>{yearSummary(g)}</span>
+          <span class={short ? 'sub warn-text t-b' : 'sub'}>{yearSummary(g)}</span>
         </span>
-        <Icon name="next" size={18} class={open ? 'm-chev m-chev-open' : 'm-chev'} />
+        <Icon name="next" size={18} class={open ? 'chev chev-open' : 'chev'} />
       </button>
       {open && (
-        <ul class="m-frows">
+        <ul class="frows">
           {g.months.map((m) => {
             const mk = marks.find((x) => x.month === m.month);
             return (
-              <li key={m.month} id={rowId(m.month)} class={m.margin < 0 ? 'm-frow m-frow-short' : 'm-frow'}>
-                <div class="m-frow-top">
+              <li key={m.month} id={rowId(m.month)} class={m.margin < 0 ? 'frow frow-short' : 'frow'}>
+                <div class="frow-top">
                   <b>{m.month}</b>
                   {mk?.names.map((n) => (
-                    <span key={`${n.category}-${n.name}`} class="m-mk">
+                    <span key={`${n.category}-${n.name}`} class="mark-name">
                       <span class={`mk mk-${n.category}`} />
                       {n.name}
-                      {n.estimate ? ' · 見積' : ''} {n.variable ? '約 ' : ''}
+                      {n.estimate ? '・見積' : ''} {n.variable ? '約 ' : ''}
                       {yen(n.amount)}
                     </span>
                   ))}
-                  <span class={m.balance_end < 0 ? 'm-frow-bal m-warn-text' : 'm-frow-bal'}>{yen(m.balance_end)}</span>
+                  <span class={m.balance_end < 0 ? 'frow-bal warn-text' : 'frow-bal'}>{yen(m.balance_end)}</span>
                 </div>
-                <div class="m-frow-sub">
+                <div class="frow-sub">
                   {!flat && m.planned_in > 0 && <span>収入 +{yen(m.planned_in)}</span>}
                   <span>予定 −{yen(m.planned_out)}</span>
                   <span>目安 −{yen(m.unplanned_out)}</span>
                   {m.unplanned_in > 0 && <span>目安 +{yen(m.unplanned_in)}</span>}
-                  <span class={m.margin < 0 ? 'end m-warn-text t-b' : 'end'}>余裕 {yen(m.margin)}</span>
+                  <span class={m.margin < 0 ? 'end warn-text t-b' : 'end'}>余裕 {yen(m.margin)}</span>
                 </div>
               </li>
             );
@@ -106,19 +106,19 @@ export function CashflowView({
   const short = cf.first_shortfall_month;
   return (
     <>
-      <section class={v.short ? 'm-card m-verdict' : 'm-card m-verdict m-verdict-ok'} aria-labelledby="m-verdict">
-        <div class="m-verdict-head">
-          {v.short && <Icon name="warn" size={22} class="m-warn-icon" />}
+      <section class={v.short ? 'panel verdict' : 'panel'} aria-labelledby="m-verdict">
+        <div class="verdict-head">
+          {v.short && <Icon name="warn" size={22} class="warn-text" />}
           <div>
             <h2 id="m-verdict">{v.title}</h2>
-            {v.detail && <p class="m-fs14">{v.detail}</p>}
+            {v.detail && <p class="small">{v.detail}</p>}
           </div>
         </div>
-        {v.cut && <p class="m-cut">{v.cut}</p>}
+        {v.cut && <p class="msg">{v.cut}</p>}
         <div class="btnrow">
           {short && (
             <button type="button" class="btn btn-warn" onClick={() => onJump(short)}>
-              {short} の行へ
+              {short}の行へ
             </button>
           )}
           <button type="button" class="btn" onClick={onMonthly}>
@@ -128,7 +128,7 @@ export function CashflowView({
       </section>
 
       {noIncome(cf) && (
-        <div class="m-msg m-col">
+        <div class="msg col">
           <span>{NO_INCOME_WARNING}</span>
           <button type="button" class="btn btn-start" onClick={onAddIncome}>
             収入を予定に追加
@@ -136,73 +136,73 @@ export function CashflowView({
         </div>
       )}
       {cf.warnings.map((w, i) => (
-        <p class="m-msg" key={i}>
+        <p class="msg" key={i}>
           {warningText(w, nameOf)}
         </p>
       ))}
 
-      <section class="m-card m-gap6 m-pad-chart" aria-labelledby="m-fchart">
-        <h2 id="m-fchart" class="m-h2 m-px4">
+      <section class="panel" aria-labelledby="m-fchart">
+        <h2 id="m-fchart">
           推定の月末残高
         </h2>
-        <div class="m-legend m-px4" aria-hidden="true">
+        <div class="legend" aria-hidden="true">
           <span>
-            <span class="m-sw sw-line" />
+            <span class="sw sw-line" />
             月末残高
           </span>
           <span>
-            <span class="m-sw sw-reserve" />
+            <span class="sw sw-reserve" />
             残す額
           </span>
           <span>
-            <span class="m-sw sw-short" />
+            <span class="sw sw-short" />
             足りない期間
           </span>
         </div>
         <ForecastChart months={cf.months} marks={marks} shortfall={short} onPick={onJump} />
-        <div class="btnrow m-px4" role="group" aria-label="年ごとの行へ移る">
+        <div class="btnrow" role="group" aria-label="年ごとの行へ移る">
           {yearGroups(cf.months).map((g) => (
             <button type="button" key={g.index} class={g.shortCount > 0 ? 'btn btn-warn' : 'btn'} onClick={() => onJump(g.from)}>
-              {g.index + 1} 年目の行へ
+              {g.index + 1}年目の行へ
             </button>
           ))}
         </div>
-        <p class="m-sub m-px4">
-          下の 3 段は予定の大きな支出で、大きい印ほど金額が大きくなります{biggest ? `（最大は ${biggest.month} の${biggest.name} ${yen(biggest.amount)}）` : ''}。グラフか下のボタンを押すとその行へ移ります。
+        <p class="sub">
+          下の3段は予定の大きな支出で、大きい印ほど金額が大きくなります{biggest ? `（最大は${biggest.month}の${biggest.name} ${yen(biggest.amount)}）` : ''}。グラフか下のボタンを押すとその行へ移ります。
         </p>
       </section>
 
-      <section class="m-card m-gap6 m-pad-basis" aria-labelledby="m-basis">
-        <h2 id="m-basis" class="m-h2 m-fs14">
+      <section class="panel" aria-labelledby="m-basis">
+        <h2 id="m-basis" class="small">
           計算の前提
         </h2>
-        <dl class="m-dl m-dl-sm">
+        <dl class="dl">
           <dt>起点の残高（{cf.as_of}）</dt>
           <dd>{yen(cf.opening_balance)}</dd>
           <dt>収入（予定）</dt>
-          <dd>{flat !== null ? `毎月 ${yen(flat)}` : noIncome(cf) ? 'なし' : '月ごとに違う'}</dd>
+          <dd>{flat !== null ? `毎月${yen(flat)}` : noIncome(cf) ? 'なし' : '月ごとに違う'}</dd>
           <dt>予定にない支出の目安（過去の中央値）</dt>
-          <dd>月 {yen(cf.unplanned_out_per_month)}</dd>
+          <dd>月{yen(cf.unplanned_out_per_month)}</dd>
           {cf.unplanned_in_per_month > 0 && (
             <>
               <dt>予定にない収入の目安</dt>
-              <dd>月 {yen(cf.unplanned_in_per_month)}</dd>
+              <dd>月{yen(cf.unplanned_in_per_month)}</dd>
             </>
           )}
           <dt>残す額（この先の予定支出）</dt>
           <dd>{yen(cf.reserve)}</dd>
         </dl>
-        <button type="button" class="m-link" onClick={onSchedule}>
+        <button type="button" class="link" onClick={onSchedule}>
           予定を見直す
         </button>
       </section>
 
-      <section class="m-col" aria-labelledby="m-rows">
-        <div class="m-row m-px4">
-          <h2 id="m-rows" class="m-h2">
+      <section class="col" aria-labelledby="m-rows">
+        <div class="row">
+          <h2 id="m-rows">
             月ごと
           </h2>
-          {flat !== null && <span class="m-sub">収入は毎月 {yen(flat)} のため省略</span>}
+          {flat !== null && <span class="sub">収入は毎月{yen(flat)}のため省略</span>}
         </div>
         {yearGroups(cf.months).map((g) => (
           <YearBlock key={g.index} g={g} marks={marks} flat={flat !== null} open={openYears.includes(g.index)} onToggle={() => onToggleYear(g.index)} />
@@ -243,9 +243,9 @@ export function Cashflow({ accounts, focus, onBack, go }: { accounts: Account[];
   const last = cf?.months[cf.months.length - 1]?.month;
   return (
     <>
-      <ScreenHead title="見通し" sub={cf && first ? `${cf.months.length} か月 · ${first}〜${last}` : undefined} onBack={onBack} />
-      <div class="m-main">
-        {msg && <p class="m-msg">{msg}</p>}
+      <ScreenHead title="見通し" sub={cf && first ? `${cf.months.length}か月・${first}〜${last}` : undefined} onBack={onBack} />
+      <div class="screen">
+        {msg && <p class="msg">{msg}</p>}
         {cf ? (
           <CashflowView
             cf={cf}
@@ -259,7 +259,7 @@ export function Cashflow({ accounts, focus, onBack, go }: { accounts: Account[];
             onAddIncome={() => go('schedule', { add: 'in' })}
           />
         ) : (
-          !msg && <p class="m-empty">読み込み中…</p>
+          !msg && <p class="empty">読み込み中…</p>
         )}
       </div>
     </>

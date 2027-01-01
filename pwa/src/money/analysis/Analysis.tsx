@@ -120,7 +120,7 @@ export function Analysis({
   const rowsOf = (s: string) => (s === start ? view?.slice.rows : months ? slice(months, span, s, cur, cats).rows : undefined) ?? [];
 
   return (
-    <div class={wide ? 'm-an m-wide' : 'm-an'}>
+    <div class={wide ? 'wide' : undefined}>
       <ScreenHead title="分析" onBack={onBack} />
       <AnalysisView
         wide={wide}

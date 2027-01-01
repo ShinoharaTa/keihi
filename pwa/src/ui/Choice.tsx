@@ -9,7 +9,7 @@ type Props<T extends string> = {
   // 一致するものが無ければ、どれも選ばれていない
   value: string | null;
   // 1 行に並べる数。無ければ幅なりに折り返す
-  cols?: 2 | 3 | 4 | 5;
+  cols?: 2 | 3 | 4;
   id?: string;
   disabled?: boolean;
   onChange: (v: T) => void;

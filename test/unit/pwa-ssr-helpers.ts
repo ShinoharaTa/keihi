@@ -28,6 +28,15 @@ export function renderHtml(node: unknown): string {
   if (typeof node === 'string' || typeof node === 'number') return esc(String(node));
   if (Array.isArray(node)) return node.map(renderHtml).join('');
   if (!isVNode(node)) throw new Error(`描画できない値: ${String(node)}`);
+  // 枠の幅を測るだけのクラス（money/Fit.tsx）は、測る前の既定幅で描く。
+  const proto = typeof node.type === 'function' ? (node.type.prototype as { render?: unknown } | undefined) : undefined;
+  if (proto?.render) return renderHtml(new (node.type as new (p: unknown) => { render: () => unknown })(node.props).render());
+  // ui/Sheet.tsx はフォーカスのために hooks を使うので、中身と足元だけを同じ役割の枠で描く（枠の挙動は ui-check と pwa-screens で見る）。
+  if (typeof node.type === 'function' && node.type.name === 'Sheet') {
+    const { title, sub, wide, children, foot } = node.props;
+    const box = `<section class="${wide ? 'pane' : 'sheet'}" role="${wide ? 'region' : 'dialog'}"><h2>${esc(String(title))}</h2>`;
+    return `${box}${renderHtml(sub)}${renderHtml(children)}${foot ? `<footer>${renderHtml(foot)}</footer>` : ''}</section>`;
+  }
   if (typeof node.type === 'function') return renderHtml((node.type as (p: unknown) => unknown)(node.props));
   const tag = node.type as string;
   let attrs = '';
@@ -37,7 +46,7 @@ export function renderHtml(node: unknown): string {
       attrs += ` ${name}="${v}"`;
       continue;
     }
-    if (k === 'children' || k === 'key' || /^on[A-Z]/.test(k) || v === false || v === null || v === undefined) continue;
+    if (k === 'children' || k === 'key' || k === 'ref' || /^on[A-Z]/.test(k) || v === false || v === null || v === undefined) continue;
     attrs += v === true ? ` ${name}` : ` ${name}="${esc(String(v))}"`;
   }
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
