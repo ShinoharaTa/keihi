@@ -38,6 +38,7 @@ export type Txn = {
   category: string | null;
   tag_source: string;
   excluded: boolean;
+  exclusion_reason?: 'breakdown';
   transfer_kind: TransferKind | null;
   // 照合（src/bank/match.ts。古いサーバーには無い）。receipt は経費の明細のときだけ。
   receipt?: ReceiptStatus | null;
@@ -56,7 +57,7 @@ export type MonthlySummary = {
   by_tag: ({ tag: Tag } & Amounts & Partial<Counts>)[];
   by_tag_category?: ({ tag: Tag; category: string | null } & Amounts & Counts)[];
   total: Amounts & { net: number } & Partial<Counts>;
-  excluded: ({ kind: TransferKind; count: number } & Amounts)[];
+  excluded: ({ kind: TransferKind | 'breakdown'; count: number } & Amounts)[];
 };
 
 export type AccountKind = 'bank' | 'card' | 'wallet' | 'paypay' | 'cash';
@@ -68,6 +69,7 @@ export type Account = {
   source: 'freee' | 'csv';
   default_tag: Tag;
   mcp_visibility: McpVisibility;
+  breakdown?: boolean;
   include_in_cashflow: boolean;
   card_settlement_account_id: string | null;
   card_settlement_pattern: string | null;
@@ -291,6 +293,7 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_category_for_direction: 'この分類は、選んだ収支（支出・収入）の予定には使えません。',
   invalid_recurrence: '周期が正しくありません（「3か月ごと」はサーバーの更新後に使えます）。',
   invalid_pattern: '摘要の文字が正しくありません。',
+  breakdown_in_cashflow: '見通しに含めるには、内訳の設定をオフにしてください。',
   invalid_card_settlement_account_id: '引落元の口座が正しくありません。',
   invalid_card_settlement_pattern: '引落の摘要の文字は1〜200文字で入れてください。',
   unknown_account: '口座が見つかりません。',
@@ -694,6 +697,7 @@ export function withStatus(accounts: Account[], status: BankStatus[]): (Account 
 
 export type AccountDraft = {
   default_tag: Tag;
+  breakdown: boolean;
   include_in_cashflow: boolean;
   mcp_visibility: McpVisibility;
   active: boolean;
@@ -702,6 +706,7 @@ export type AccountDraft = {
 };
 export const accountDraft = (a: Account): AccountDraft => ({
   default_tag: a.default_tag,
+  breakdown: !!a.breakdown,
   include_in_cashflow: a.include_in_cashflow,
   mcp_visibility: a.mcp_visibility,
   active: a.active,
@@ -713,6 +718,7 @@ export const accountDraft = (a: Account): AccountDraft => ({
 export function accountPatch(a: Account, d: AccountDraft): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (d.default_tag !== a.default_tag) out.default_tag = d.default_tag;
+  if (d.breakdown !== !!a.breakdown) out.breakdown = d.breakdown;
   if (d.include_in_cashflow !== a.include_in_cashflow) out.include_in_cashflow = d.include_in_cashflow;
   if (d.mcp_visibility !== a.mcp_visibility) out.mcp_visibility = d.mcp_visibility;
   if (d.active !== a.active) out.active = d.active;

@@ -3,7 +3,13 @@ import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Hono } from 'hono';
 import { verifyAudit } from '../../src/audit.ts';
-import { appendBalance, getAccountByWalletable, updateSyncStatus } from '../../src/bank/repo.ts';
+import { detectTransfers } from '../../src/bank/transfers.ts';
+import { buildOverview } from '../../src/bank/overview.ts';
+import { buildForecast } from '../../src/cashflow/forecast.ts';
+import { listExpenseTxnsForDetect, listLargeExpenseTxns } from '../../src/cashflow/repo.ts';
+import { expensesSummary } from '../../src/expenses/summary.ts';
+import type { MonthlySummary, TxnPage } from '../../src/bank/summary.ts';
+import { insertBankTxn, upsertFreeeAccount, appendBalance, getAccountByWalletable, updateSyncStatus } from '../../src/bank/repo.ts';
 import { openDb, type Db } from '../../src/db/index.ts';
 import { migrate } from '../../src/db/migrate.ts';
 import { syncMasters } from '../../src/masters/sync.ts';
@@ -201,5 +207,92 @@ describe('同期の API', () => {
     ]);
     const s = (await (await req('/api/status')).json()) as { bank: unknown };
     assert.deepEqual(s.bank, { accounts: 2, last_ok_at: T0.toISOString(), errors: 1, latest_txn_date: null });
+  });
+});
+
+describe('内訳の口座', () => {
+  const sync = () => syncMasters(db, createFakeProvider({ masters: { ...DEFAULT_MASTERS, walletables: [
+    { id: 1, type: 'credit_card', name: 'Amazonカード' },
+    { id: 2, type: 'bank_account', name: 'アマゾン銀行' },
+    { id: 3, type: 'wallet', name: 'Amazon' },
+    { id: 4, type: 'wallet', name: 'Amazonビジネス' },
+    { id: 5, type: 'wallet', name: '通販 ＡＭＡＺＯＮ' },
+    { id: 6, type: 'wallet', name: 'ｱﾏｿﾞﾝ' },
+    { id: 7, type: 'wallet', name: '電子マネー' },
+  ] } }), { providerName: 'freee', accountProvider: 'fake', now: () => T0 });
+  const account = (key: string) => getAccountByWalletable(db, 'fake', key)!;
+  const patch = (id: string, body: unknown) => req('/api/accounts/' + id, { method: 'PATCH', body });
+  const add = (accountId: string, side: 'income' | 'expense', txnDate = '2026-11-03') =>
+    insertBankTxn(db, { accountId, txnDate, amount: 3000, side, description: 'Amazon', descriptionNorm: 'amazon', now: T0.toISOString() });
+
+  test('既存・新規 wallet だけを判定して監査し、手動解除を次の同期でも維持する', async () => {
+    upsertFreeeAccount(db, { provider: 'fake', freeeWalletableId: 'wallet:3', kind: 'wallet', name: 'Amazon', now: T0.toISOString() });
+    await sync();
+    for (const key of ['wallet:3', 'wallet:4', 'wallet:5', 'wallet:6']) {
+      const a = account(key);
+      assert.deepEqual([a.breakdown, a.include_in_cashflow], [1, 0]);
+      const log = db.prepare("SELECT payload_json FROM audit_log WHERE actor='system' AND action='money_account.updated' AND entity_id=?").get(a.id)!;
+      assert.deepEqual(JSON.parse(String(log.payload_json)).changes, { breakdown: { from: null, to: 1 }, include_in_cashflow: { from: 1, to: 0 } });
+    }
+    for (const key of ['credit_card:1', 'bank_account:2', 'wallet:7']) {
+      const a = account(key);
+      assert.deepEqual([a.breakdown, a.include_in_cashflow], [null, 1]);
+    }
+    const id = account('wallet:3').id;
+    assert.equal((await patch(id, { include_in_cashflow: true })).status, 400);
+    assert.equal((await patch(id, { breakdown: false })).status, 200);
+    await sync();
+    const a = account('wallet:3');
+    assert.deepEqual([a.breakdown, a.include_in_cashflow], [0, 0]);
+    assert.equal(verifyAudit(db).ok, true);
+  });
+
+  test('支払いだけを集計し、除外額と明細一覧の合計が合う。残高や予定外の目安に内訳を混ぜない', async () => {
+    await sync();
+    const card = account('credit_card:1').id;
+    const wallet = account('wallet:3').id;
+    const payment = add(card, 'expense');
+    const item = add(wallet, 'expense');
+    add(bankId(), 'income', '2026-11-06');
+    assert.deepEqual(detectTransfers(db, { windowDays: 3, now: T0 }), []);
+    appendBalance(db, { accountId: wallet, asOfDate: '2026-11-05', balance: 99000, source: 'freee_walletable', now: T0.toISOString() });
+    // 旧設定が残っても、内訳なら見通しから除く。
+    db.prepare('UPDATE money_accounts SET include_in_cashflow=1 WHERE id=?').run(wallet);
+    const m = await (await req('/api/summary/monthly?month=2026-11')).json() as MonthlySummary;
+    assert.equal(m.total.expense, 3000);
+    assert.equal(m.total.income, 3000);
+    assert.deepEqual(m.excluded.find((e) => e.kind === 'breakdown'), { kind: 'breakdown', count: 1, expense: 3000, income: 0 });
+    const list = async (filter: string) => (await (await req('/api/bank_txns?side=expense&from=2026-11-01&to=2026-11-30' + filter)).json() as TxnPage).items;
+    const all = await list('');
+    assert.equal(all.find((t) => t.id === item.id)?.exclusion_reason, 'breakdown');
+    assert.equal(all.reduce((n, t) => n + t.amount, 0), m.total.expense + m.excluded.reduce((n, e) => n + e.expense, 0));
+    const counted = await list('&excluded=0&tag=unset&category=none');
+    assert.deepEqual(counted.map((t) => t.id), [payment.id]);
+    assert.equal(m.by_tag_category[0].expense_count, counted.length);
+    assert.equal(m.by_tag_category[0].expense, counted[0].amount);
+    const home = () => buildOverview(db, { today: '2026-11-06' });
+    assert.equal(home().this_month.expense, 3000);
+    assert.equal(home().untagged_count, 2); // カードと銀行入金
+    assert.equal(home().balances.total, 0);
+    assert.deepEqual(listExpenseTxnsForDetect(db, '2026-11-01', '2026-11-30').map((t) => t.id), [payment.id]);
+    assert.deepEqual(listLargeExpenseTxns(db, '2026-11-01', '2026-11-30', 3000).map((t) => t.id), [payment.id]);
+    await patch(bankId(), { default_tag: 'private' });
+    assert.equal(home().untagged_count, 1);
+    add(bankId(), 'income', '2026-10-01');
+    assert.equal(buildForecast(db, { today: '2026-12-01', unplannedLookbackMonths: 1 }).unplanned_out_per_month, 3000);
+    for (const id of [wallet, card]) await patch(id, { default_tag: 'business' });
+    assert.equal(home().receipt_waiting_count, 1);
+    assert.equal(expensesSummary(db, ['2026-11']).total.amount, 3000);
+  });
+
+  test('振替検出後に内訳に変えても相手の入金が戻る', async () => {
+    await sync();
+    const id = account('wallet:7').id;
+    add(id, 'expense');
+    add(bankId(), 'income');
+    assert.equal(detectTransfers(db, { windowDays: 3, now: T0 }).length, 1);
+    assert.equal((await patch(id, { breakdown: true })).status, 200);
+    assert.equal(account('wallet:7').include_in_cashflow, 0);
+    assert.equal(buildOverview(db, { today: '2026-11-06' }).this_month.income, 3000);
   });
 });

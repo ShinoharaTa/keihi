@@ -49,7 +49,7 @@ async function call<T>(method: string, p: string, status: number, body?: unknown
   return (await r.json()) as T;
 }
 
-function account(name = '銀行A', kind: 'bank' | 'card' = 'bank'): string {
+function account(name = '銀行A', kind: 'bank' | 'card' | 'wallet' = 'bank'): string {
   const id = insertAccount(db, { provider: 'fake', name, kind, source: 'csv', now: NOW }).id;
   updateAccountSettings(db, id, { defaultTag: 'business' }, NOW);
   return id;
@@ -241,4 +241,13 @@ describe('GET /api/bank/overview の receipt_waiting_count', () => {
     const o = await call<{ receipt_waiting_count: number }>('GET', '/api/bank/overview', 200);
     assert.equal(o.receipt_waiting_count, 2);
   });
+});
+
+test('内訳とカードに同額の明細があっても、領収書はカードだけに自動で付く', () => {
+  const wallet = account('Amazon', 'wallet');
+  updateAccountSettings(db, wallet, { breakdown: true, includeInCashflow: false }, NOW);
+  txn(wallet, '2026-10-15', 3000);
+  const payment = txn(account('カード', 'card'), '2026-10-15', 3000);
+  const receipt = doc('2026-10-15', 3000);
+  assert.deepEqual(runMatching(db, T0).map((m) => [m.bank_txn_id, m.document_id]), [[payment, receipt]]);
 });

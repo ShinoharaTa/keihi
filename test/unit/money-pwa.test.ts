@@ -683,8 +683,9 @@ describe('前からある純関数', () => {
     assert.equal(emptyDraft(TODAY, 'in').category, 'income');
   });
   test('口座の PATCH は変わった項目だけ。カード以外は引落の設定を送らない。引落元は銀行だけ', () => {
-    const base = { default_tag: card.default_tag, include_in_cashflow: true, mcp_visibility: card.mcp_visibility, active: true, card_settlement_account_id: 'A1', card_settlement_pattern: 'ラクテンカード' };
+    const base = { breakdown: false, default_tag: card.default_tag, include_in_cashflow: true, mcp_visibility: card.mcp_visibility, active: true, card_settlement_account_id: 'A1', card_settlement_pattern: 'ラクテンカード' };
     assert.deepEqual(accountPatch(card, base), {});
+    assert.deepEqual(accountPatch(account(), { ...base, breakdown: true, include_in_cashflow: false }), { breakdown: true, include_in_cashflow: false });
     assert.deepEqual(accountPatch(card, { ...base, default_tag: 'business', card_settlement_account_id: '', card_settlement_pattern: ' ' }), { default_tag: 'business', card_settlement_account_id: null, card_settlement_pattern: null });
     assert.deepEqual(accountPatch(account(), { ...base, card_settlement_account_id: 'X', include_in_cashflow: false }), { include_in_cashflow: false });
     assert.deepEqual(settlementChoices([account(), card, wallet]).map((a) => a.id), ['A1']);
@@ -1519,7 +1520,7 @@ describe('SSR スナップショット', () => {
     const mm = await load('/src/money/model.ts');
     const withStatus = mm.withStatus as unknown as (a: Account[], s: BankStatus[]) => unknown[];
     const accounts = [account(), card, wallet, bareCard];
-    const draft = { default_tag: 'unset', include_in_cashflow: true, mcp_visibility: 'summary', active: true, card_settlement_account_id: 'A1', card_settlement_pattern: 'ラクテンカード' };
+    const draft = { breakdown: false, default_tag: 'unset', include_in_cashflow: true, mcp_visibility: 'summary', active: true, card_settlement_account_id: 'A1', card_settlement_pattern: 'ラクテンカード' };
     const out = [
       html(m.AccountsView!, { rows: withStatus(accounts, status), today: TODAY, accounts, usage: { C1: 36420, C2: 0 }, edit: { id: 'C1', draft, open: true }, busy: false, onOpen: noop, onDraft: noop, onSave: noop }),
       html(m.AccountsView!, { rows: withStatus([wallet], status), today: TODAY, accounts: [wallet], edit: { id: 'W1', draft: { ...draft, default_tag: 'private', mcp_visibility: 'none', include_in_cashflow: false }, open: true }, busy: false, onOpen: noop, onDraft: noop, onSave: noop }),

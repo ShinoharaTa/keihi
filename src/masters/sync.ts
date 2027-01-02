@@ -3,7 +3,7 @@
 // - 前回あって今回無いものは retired_at を入れた版を追記する。再び現れたら retired_at が NULL の版を追記する。
 // - partners は Masters の型にまだ無い（src/providers/types.ts）。返ってきたときだけ同期し、無ければ既存の版に触らない。
 // - walletables は type と id の組を remote_id にする（`credit_card:1`）。別名は walletable_aliases に keihi 側で付ける。
-// - walletables ごとに口座（money_accounts）も upsert する（src/bank/accounts.ts、T103）。
+// - walletables ごとに口座（money_accounts）も upsert し、未判定の Amazon 口座を内訳にする（src/bank/accounts.ts、T103）。
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../audit.ts';
 import { upsertWalletableAccounts } from '../bank/accounts.ts';

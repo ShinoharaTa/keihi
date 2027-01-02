@@ -125,7 +125,7 @@ export function detectTransfers(
       } else rejected.add(pairKey(l.out_txn_id, l.in_txn_id));
     }
     const cards = listAccounts(db)
-      .filter((a) => a.kind === 'card' && a.card_settlement_account_id && a.card_settlement_pattern)
+      .filter((a) => a.kind === 'card' && a.breakdown !== 1 && a.card_settlement_account_id && a.card_settlement_pattern)
       .map((a) => ({ settlementAccountId: a.card_settlement_account_id!, pattern: a.card_settlement_pattern! }));
     const byId = new Map(txns.map((t) => [t.id, t]));
     const created: TransferLinkRow[] = [];
@@ -164,4 +164,18 @@ export function excludedFromCashflow(db: Db): Set<string> {
     if (l.in_txn_id) s.add(l.in_txn_id);
   }
   return s;
+}
+
+export type ExclusionKind = TransferKind | 'breakdown';
+
+// 月次・一覧・領収書照合で共有する明細 ID → 除外理由。内訳の口座は入出金とも集計しない。
+export function excludedFromSummary(db: Db): Map<string, ExclusionKind> {
+  const kinds = new Map<string, ExclusionKind>();
+  for (const l of listActiveTransfers(db)) {
+    kinds.set(l.out_txn_id, l.kind);
+    if (l.in_txn_id) kinds.set(l.in_txn_id, l.kind);
+  }
+  const rows = db.prepare('SELECT t.id FROM money_accounts a JOIN bank_txns t ON t.account_id = a.id WHERE a.breakdown = 1');
+  for (const row of rows.iterate()) kinds.set(row.id as string, 'breakdown');
+  return kinds;
 }

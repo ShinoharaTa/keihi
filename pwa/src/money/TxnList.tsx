@@ -204,8 +204,10 @@ function TxnRow({
         <span class="txn-date">{md(t.txn_date)}</span>
         <span class="txn-name">{t.description}</span>
         <span class="txn-acct">{t.account_name}</span>
-        <span class="txn-kind">
-          {t.excluded ? (
+        <span class={t.exclusion_reason === 'breakdown' ? 'txn-kind txn-breakdown' : 'txn-kind'}>
+          {t.exclusion_reason === 'breakdown' ? (
+            <span>カード照合待ち（集計外）</span>
+          ) : t.excluded ? (
             <span>{t.transfer_kind ? KIND_LABELS[t.transfer_kind] : ''}（集計外）</span>
           ) : (
             <>

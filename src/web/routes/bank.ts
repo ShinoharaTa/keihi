@@ -1,7 +1,7 @@
 // 口座と明細の同期の API（docs/mvp-plan-v3.md T103・T104、requirements-v2.md R-A の A5）。認証の後に置く。
 //   GET   /api/accounts       → 200 {accounts: [Account]}（Account は money_accounts の列 + sync_status + latest_balance。src/bank/accounts.ts）
 //   POST  /api/accounts       body {name, kind} → 201 Account（CSV だけの口座。source = csv、provider = [provider] kind）/ 400
-//   PATCH /api/accounts/:id   body {default_tag?, mcp_visibility?, include_in_cashflow?, card_settlement_account_id?, card_settlement_pattern?, active?}
+//   PATCH /api/accounts/:id   body {default_tag?, mcp_visibility?, breakdown?, include_in_cashflow?, card_settlement_account_id?, card_settlement_pattern?, active?}
 //         → 200 Account / 400 / 404。変わった列を監査ログ（money_account.updated）に残す。
 //   POST  /api/accounts/:id/import  multipart: file（CSV、5MB まで）→ 201 CsvImportResult（src/bank/csv/import.ts）
 //         / 400 {error: file_required | not_csv_account | unknown_format | empty_file} / 404 {error: not_found} / 409 {error: already_imported, csv_import_id}

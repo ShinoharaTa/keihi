@@ -1,5 +1,5 @@
 // 口座（money_accounts）の管理（docs/mvp-plan-v3.md T103、requirements-v2.md R-A）。
-// - マスタ同期のたびに freee の walletable ごとに 1 行を upsert する（既にあれば name だけ。設定の列は触らない）。
+// - マスタ同期のたびに freee の walletable ごとに 1 行を upsert する（既存の設定は維持し、未判定の口座だけ内訳かどうか調べる）。
 // - CSV だけの口座（PayPay 残高など）は API で作る（source = csv）。
 // - 設定の変更（PATCH /api/accounts/:id）は、変わった列の前後を監査ログ（money_account.updated）に残す。同じトランザクション。
 import { appendAudit } from '../audit.ts';
@@ -46,7 +46,10 @@ export function upsertWalletableAccounts(
     for (const w of walletables) {
       const kind = walletableKind(w.type);
       if (kind === null) continue;
-      out.push(upsertFreeeAccount(db, { provider, freeeWalletableId: w.remoteId, name: w.name, kind, now }));
+      const a = upsertFreeeAccount(db, { provider, freeeWalletableId: w.remoteId, name: w.name, kind, now });
+      if (a.breakdown === null && a.kind === 'wallet' && /amazon|アマゾン/.test(a.name.normalize('NFKC').toLowerCase())) {
+        out.push(updateAccount(db, a.id, { breakdown: true }, { actor: 'system', user: null }, new Date(now)));
+      } else out.push(a);
     }
     return out;
   });
@@ -89,6 +92,7 @@ export function createCsvAccount(
 const PATCH_FIELDS: Record<string, keyof AccountSettings> = {
   default_tag: 'defaultTag',
   mcp_visibility: 'mcpVisibility',
+  breakdown: 'breakdown',
   include_in_cashflow: 'includeInCashflow',
   card_settlement_account_id: 'cardSettlementAccountId',
   card_settlement_pattern: 'cardSettlementPattern',
@@ -111,6 +115,7 @@ export function parseAccountPatch(body: Record<string, unknown>): AccountSetting
         out.mcpVisibility = v as AccountSettings['mcpVisibility'];
         break;
       case 'includeInCashflow':
+      case 'breakdown':
       case 'active':
         if (typeof v !== 'boolean') throw bad();
         out[key] = v;
@@ -132,6 +137,7 @@ const COLUMN_OF: Record<keyof AccountSettings, keyof MoneyAccountRow> = {
   name: 'name',
   defaultTag: 'default_tag',
   mcpVisibility: 'mcp_visibility',
+  breakdown: 'breakdown',
   includeInCashflow: 'include_in_cashflow',
   cardSettlementAccountId: 'card_settlement_account_id',
   cardSettlementPattern: 'card_settlement_pattern',
@@ -139,10 +145,14 @@ const COLUMN_OF: Record<keyof AccountSettings, keyof MoneyAccountRow> = {
 };
 
 // 設定を変え、変わった列だけを監査に残す（何も変わらなければ残さない）。
-export function updateAccount(db: Db, id: string, patch: AccountSettings, by: { user: string | null }, now: Date): MoneyAccountRow {
+export function updateAccount(db: Db, id: string, patch: AccountSettings, by: { actor?: 'system'; user: string | null }, now: Date): MoneyAccountRow {
   return tx(db, () => {
     const cur = getAccount(db, id);
     if (!cur) throw new AccountError(404, 'not_found');
+    if (patch.breakdown ?? (cur.breakdown === 1)) {
+      if (patch.includeInCashflow) throw new AccountError(400, 'breakdown_in_cashflow');
+      patch = { ...patch, includeInCashflow: false };
+    }
     const sid = patch.cardSettlementAccountId;
     // 引き落とし口座は銀行の口座だけ（自分自身は kind が bank でも不可）。
     if (sid !== undefined && sid !== null && (sid === id || getAccount(db, sid)?.kind !== 'bank')) throw new AccountError(400, 'invalid_card_settlement_account_id');
@@ -153,13 +163,14 @@ export function updateAccount(db: Db, id: string, patch: AccountSettings, by: { 
       if (cur[col] !== next[col]) changes[col] = { from: cur[col], to: next[col] };
     }
     if (Object.keys(changes).length) {
-      appendAudit(db, { actor: 'user', action: 'money_account.updated', entity: 'money_account', entityId: id, payload: { changes, user: by.user } }, now);
+      appendAudit(db, { actor: by.actor ?? 'user', action: 'money_account.updated', entity: 'money_account', entityId: id, payload: { changes, user: by.user } }, now);
     }
     return next;
   });
 }
 
-export type AccountView = Omit<MoneyAccountRow, 'include_in_cashflow' | 'active'> & {
+export type AccountView = Omit<MoneyAccountRow, 'breakdown' | 'include_in_cashflow' | 'active'> & {
+  breakdown?: boolean;
   include_in_cashflow: boolean;
   active: boolean;
   sync_status: Omit<SyncStatusRow, 'account_id'> | null;
@@ -169,9 +180,11 @@ export type AccountView = Omit<MoneyAccountRow, 'include_in_cashflow' | 'active'
 export function accountView(db: Db, a: MoneyAccountRow): AccountView {
   const s = getSyncStatus(db, a.id);
   const b = latestBalance(db, a.id);
+  const { breakdown, ...account } = a;
   return {
-    ...a,
-    include_in_cashflow: a.include_in_cashflow === 1,
+    ...account,
+    ...(breakdown === null ? {} : { breakdown: breakdown === 1 }),
+    include_in_cashflow: breakdown !== 1 && a.include_in_cashflow === 1,
     active: a.active === 1,
     sync_status: s
       ? {

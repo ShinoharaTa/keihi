@@ -27,6 +27,7 @@ export type MoneyAccountRow = {
   freee_walletable_id: string | null;
   default_tag: Tag;
   mcp_visibility: McpVisibility;
+  breakdown: 0 | 1 | null;
   include_in_cashflow: 0 | 1;
   card_settlement_account_id: string | null;
   card_settlement_pattern: string | null;
@@ -137,6 +138,7 @@ export type AccountSettings = {
   name?: string;
   defaultTag?: Tag;
   mcpVisibility?: McpVisibility;
+  breakdown?: boolean;
   includeInCashflow?: boolean;
   cardSettlementAccountId?: string | null;
   cardSettlementPattern?: string | null;
@@ -147,6 +149,7 @@ const SETTING_COLUMNS: Record<keyof AccountSettings, string> = {
   name: 'name',
   defaultTag: 'default_tag',
   mcpVisibility: 'mcp_visibility',
+  breakdown: 'breakdown',
   includeInCashflow: 'include_in_cashflow',
   cardSettlementAccountId: 'card_settlement_account_id',
   cardSettlementPattern: 'card_settlement_pattern',
