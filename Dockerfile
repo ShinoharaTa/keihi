@@ -26,7 +26,7 @@ FROM ${NODE_IMAGE} AS runtime
 # curl はヘルスチェック用（Docker の HEALTHCHECK と、Proxmox の pct exec から叩くとき）。
 # setpriv（util-linux）は起動スクリプトが root から KEIHI_RUN_UID に切り替えるのに使う。無ければビルドを止める。
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl \
+ && apt-get install -y --no-install-recommends curl ca-certificates restic \
  && rm -rf /var/lib/apt/lists/* \
  && command -v setpriv >/dev/null
 WORKDIR /app
@@ -38,9 +38,11 @@ ENV NODE_ENV=production \
     KEIHI_DATA_DIR=/data \
     KEIHI_BIND_HOST=0.0.0.0 \
     KEIHI_WORKER_MODE=spawn \
+    KEIHI_BACKUP_SCHEDULE=03:30 \
     KEIHI_MIGRATE_ON_START=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
+COPY tools/backup ./tools/backup
 COPY src ./src
 COPY --from=build /app/pwa/dist ./pwa/dist
 COPY --chmod=0755 deploy/container/entrypoint.sh /usr/local/bin/keihi-entrypoint

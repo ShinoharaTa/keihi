@@ -1,6 +1,6 @@
 // バックアップ系（tools/backup/*、src/backup/*）の設定（docs/mvp-plan.md M5、docs/mvp-plan-v0.1.md T5-0〜T5-3）。
 // - config.toml の [paths]・[backup] は src/config.ts の loadConfig で読む（知らないセクション・キーはエラー）。
-// - restic に渡すシークレットは secrets.env（0600 以外は拒否）から、決めた名前のものだけを取り出す。
+// - restic に渡すシークレットは secrets.env（0600 以外は拒否）、無い場合のみ環境変数から、決めた名前のものだけを取り出す。
 //   GEMINI_API_KEY・FREEE_* は restic の子プロセスに渡さない。値はエラーメッセージに含めない。
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -29,7 +29,7 @@ export type BackupSettings = {
   snapshotsDir: string;
   freeeTokenPath: string;
   secretsPath: string;
-  // restic の保存先。config の [backup] repository、無ければ secrets.env の RESTIC_REPOSITORY。
+  // restic の保存先。config の [backup] repository、無ければ RESTIC_REPOSITORY。
   repository: string | null;
   keepSnapshots: number;
   checkIntervalDays: number;
@@ -37,34 +37,38 @@ export type BackupSettings = {
   // リストア訓練の復元先の親ディレクトリ（毎回この下に drill-<ts> を作る）。
   drillDir: string;
   remoteVerifyMode: RemoteVerifyMode;
-  // restic に渡す環境変数（secrets.env の RESTIC_SECRET_KEYS のうち値があるもの）。
+  // restic に渡す環境変数（RESTIC_SECRET_KEYS のうち値があるもの）。
   resticEnv: Record<string, string>;
 };
 
-export type BackupLoadOptions = { configDir?: string; dataDir?: string };
+export type BackupLoadOptions = { configDir?: string; dataDir?: string; env?: NodeJS.ProcessEnv };
 
-function readResticSecrets(file: string): Record<string, string> {
+function selectSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of RESTIC_SECRET_KEYS) if (env[k]) out[k] = env[k];
+  return out;
+}
+
+export function readResticSecrets(file: string, env = process.env): Record<string, string> {
   let st;
   try {
     st = statSync(file);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return selectSecrets(env);
     throw e;
   }
   if (!st.isFile()) throw new ConfigError(`${file} が通常のファイルではない`);
   const mode = st.mode & 0o777;
   if (mode !== 0o600) throw new ConfigError(`${file} のパーミッションが 0600 ではない（現在 0${mode.toString(8)}）。chmod 600 してから実行する`);
-  const env = parseEnv(readFileSync(file, 'utf8'));
-  const out: Record<string, string> = {};
-  for (const k of RESTIC_SECRET_KEYS) if (env[k]) out[k] = env[k];
-  return out;
+  if (process.geteuid && st.uid !== process.geteuid()) throw new ConfigError(`${file} の所有者が実行ユーザーと異なる。所有者を確認する`);
+  return selectSecrets(parseEnv(readFileSync(file, 'utf8')));
 }
 
 export function loadBackupSettings(opts: BackupLoadOptions = {}): BackupSettings {
   const cfg = loadConfig(opts);
   const b = cfg.backup;
   const secretsPath = path.join(cfg.configDir, 'secrets.env');
-  const resticEnv = readResticSecrets(secretsPath);
+  const resticEnv = readResticSecrets(secretsPath, opts.env);
   const repository = b.repository ?? resticEnv.RESTIC_REPOSITORY ?? null;
   if (repository !== null) resticEnv.RESTIC_REPOSITORY = repository;
 

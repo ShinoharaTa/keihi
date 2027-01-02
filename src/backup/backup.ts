@@ -83,8 +83,8 @@ export async function runBackup(opts: BackupOptions): Promise<BackupResult> {
   const started = now();
   const res: BackupResult = { ok: false, snapshot: null, resticSnapshotId: null, check: 'skipped', prunedLocal: 0, error: null };
   try {
-    if (!settings.repository) throw new Error('restic の保存先が無い（config.toml の [backup] repository か secrets.env の RESTIC_REPOSITORY）');
-    if (!settings.resticEnv.RESTIC_PASSWORD) throw new Error(`${settings.secretsPath} に RESTIC_PASSWORD が無い`);
+    if (!settings.repository) throw new Error('restic の保存先が無い（config.toml の [backup] repository か secrets.env または環境変数の RESTIC_REPOSITORY）');
+    if (!settings.resticEnv.RESTIC_PASSWORD) throw new Error(`RESTIC_PASSWORD が secrets.env または環境変数に設定されていない`);
 
     const snap = await takeSnapshot(db, settings.snapshotsDir, started);
     res.snapshot = path.basename(snap.dbPath);

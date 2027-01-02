@@ -1,6 +1,6 @@
 // restic のサブプロセス（docs/mvp-plan-v0.1.md T5-0〜T5-3、architecture.md §3.4）。
 // - 使ってよいサブコマンドは許可リストで絞る（追記のみの運用。古いスナップショットを消す系は呼べない）。
-// - 子プロセスの環境は PATH・HOME など最小限 + secrets.env の restic 用の値だけ（GEMINI_API_KEY 等を渡さない）。
+// - 子プロセスの環境は PATH・HOME など最小限 + restic 用の値だけ（GEMINI_API_KEY 等を渡さない）。
 //   PATH の先頭には <HOME>/.local/bin を足す（systemd --user の PATH に無く、rclone: の保存先で restic が rclone を探すため）。
 //   rclone の設定ファイルの場所（RCLONE_CONFIG・XDG_CONFIG_HOME）も引き継ぐ（docs/ops/backup.md §2）。
 //   パスワードは RESTIC_PASSWORD で渡す（引数に載せない）。
@@ -47,6 +47,15 @@ export function childEnv(resticEnv: Record<string, string>, parent: NodeJS.Proce
 
 export function createRestic(bin: string, resticEnv: Record<string, string>, parent: NodeJS.ProcessEnv = process.env): Restic {
   const env = childEnv(resticEnv, parent);
+  // audit・CLI のエラーに使う前に、子が出力した認証情報を除く。
+  const credentials = Object.entries(resticEnv)
+    .filter(([key, value]) => value && key !== 'AWS_DEFAULT_REGION')
+    .map(([, value]) => value)
+    .sort((a, b) => b.length - a.length);
+  function redact(output: string): string {
+    for (const value of credentials) output = output.replaceAll(value, '[REDACTED]');
+    return output;
+  }
   return {
     bin,
     run(subcommand, args) {
@@ -60,7 +69,7 @@ export function createRestic(bin: string, resticEnv: Record<string, string>, par
         child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout = capture(stdout, c)));
         child.stderr.setEncoding('utf8').on('data', (c: string) => (stderr = capture(stderr, c)));
         child.on('error', reject);
-        child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 128 : 1), stdout, stderr }));
+        child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 128 : 1), stdout: redact(stdout), stderr: redact(stderr) }));
       });
     },
   };

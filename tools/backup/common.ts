@@ -17,7 +17,7 @@ export function parseCommon(argv: string[]) {
 
 // 始められないときは例外を投げる。restic が無いときは、DB に audit で失敗を残してから投げる（DB が無ければ作らない）。
 export function prepare(values: { 'config-dir'?: string; 'data-dir'?: string }, action: string, env: NodeJS.ProcessEnv = process.env): Prepared {
-  const settings = loadBackupSettings({ configDir: values['config-dir'], dataDir: values['data-dir'] });
+  const settings = loadBackupSettings({ env, configDir: values['config-dir'], dataDir: values['data-dir'] });
   if (!existsSync(settings.dbPath)) throw new Error(`${settings.dbPath} が無い（npm run migrate の後に実行する）`);
   const db = openDb(settings.dbPath);
   const bin = findRestic(env);

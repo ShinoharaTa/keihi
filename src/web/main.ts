@@ -14,6 +14,7 @@ import type { Server } from 'node:http';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve, type ServerType } from '@hono/node-server';
+import { startBackupSchedule } from '../backup/schedule.ts';
 import { ConfigError, loadConfig, WEB_HOST, type Config } from '../config.ts';
 import { openDb, type Db } from '../db/index.ts';
 import { migrate } from '../db/migrate.ts';
@@ -159,7 +160,11 @@ export function main(argv: string[]): void {
     return;
   }
   const { server, db, control } = started;
+  // 従来の systemd timer との二重起動を避ける。
+  const stopBackup = started.cfg.worker.mode === 'spawn' || process.env.KEIHI_BACKUP_SCHEDULE !== undefined
+    ? startBackupSchedule(db, started.cfg, log) : undefined;
   server.on('error', (err: NodeJS.ErrnoException) => {
+    stopBackup?.();
     log.error(`web: listen に失敗（${err.code ?? err.message}）`, { err });
     process.exitCode = 1;
     void control
@@ -173,7 +178,11 @@ export function main(argv: string[]): void {
         }
       });
   });
-  const stop = createShutdown(server, db, { control });
+  const shutdown = createShutdown(server, db, { control });
+  const stop = () => {
+    stopBackup?.();
+    shutdown();
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

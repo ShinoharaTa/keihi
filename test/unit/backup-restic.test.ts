@@ -6,11 +6,13 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { verifyAudit } from '../../src/audit.ts';
+import { appendAudit, verifyAudit } from '../../src/audit.ts';
 import { assertSafeTargets, EXCLUDES, isCheckDue, runBackup } from '../../src/backup/backup.ts';
 import { runDrill } from '../../src/backup/drill.ts';
 import { ALLOWED_SUBCOMMANDS, childEnv, createRestic, parseBackupSummary } from '../../src/backup/restic.ts';
 import { findRestic, loadBackupSettings, type BackupSettings } from '../../src/backup/settings.ts';
+import { backupCycle, drillDue, nextBackup, scheduleMinute, startBackupSchedule } from '../../src/backup/schedule.ts';
+import { createLogger } from '../../src/log.ts';
 import { ConfigError } from '../../src/config.ts';
 import { openDb, type Db } from '../../src/db/index.ts';
 import { migrate } from '../../src/db/migrate.ts';
@@ -426,5 +428,108 @@ describe('runDrill（T5-3）', () => {
     assert.equal(r.ok, false);
     assert.ok(r.failures.some((f) => /restic restore が失敗/.test(f)));
     assert.equal(r.kept, true);
+  });
+});
+
+describe('OCI の定期バックアップ', () => {
+  const secrets = {
+    RESTIC_PASSWORD: 'test-password', RESTIC_REPOSITORY: '/test-repo',
+    AWS_ACCESS_KEY_ID: 'test-id', AWS_SECRET_ACCESS_KEY: 'test-secret', AWS_DEFAULT_REGION: 'auto',
+  };
+
+  test('ファイルがあれば環境変数と混ぜず、不正な権限を拒否。無ければ許可したキーだけ渡す', async () => {
+    const load = () => loadBackupSettings({ configDir, dataDir, env: { ...secrets, OTHER: 'private' } });
+    assert.deepEqual(load().resticEnv, settings().resticEnv);
+    const file = path.join(configDir, 'secrets.env');
+    await chmod(file, 0o644);
+    assert.throws(load, (e) => e instanceof ConfigError && /0600/.test(e.message) && !/test-password|test-secret|pw-123/.test(e.message));
+    await rm(file);
+    assert.deepEqual(load().resticEnv, secrets);
+    await writeFile(fakeBin, '#!/bin/sh\necho "$RESTIC_PASSWORD $AWS_SECRET_ACCESS_KEY" >&2\nexit 3\n');
+    const result = await runBackup({ settings: load(), db, restic: createRestic(fakeBin, secrets) });
+    assert.equal(result.ok, false);
+    assert.match(result.error!, /REDACTED/);
+    assert.doesNotMatch(JSON.stringify([result, audits('backup.run')]), /test-password|test-secret/);
+  });
+
+  test('JST 03:30 の直前と翌日、時刻変更、off、不正な時刻', () => {
+    assert.equal(scheduleMinute(), 210);
+    assert.equal(nextBackup(+T0 - 1, 210), +T0);
+    assert.equal(nextBackup(+T0, 210), +T0 + DAY);
+    assert.equal(nextBackup(+T0, scheduleMinute('00:00')!), Date.parse('2026-10-18T15:00Z'));
+    assert.equal(scheduleMinute('23:59'), 1439);
+    assert.equal(scheduleMinute('off'), null);
+    for (const s of ['24:00', '03:60', '1:30', '']) assert.throws(() => scheduleMinute(s));
+  });
+
+  test('off と保存先なしではタイマーを作らず、停止時には解除', async (t) => {
+    const timer = t.mock.method(globalThis, 'setTimeout');
+    const clear = t.mock.method(globalThis, 'clearTimeout');
+    const start = (env: NodeJS.ProcessEnv) => startBackupSchedule(db, { configDir, dataDir }, createLogger({ service: 'test' }), env);
+    await rm(path.join(configDir, 'secrets.env'));
+    const before = timer.mock.callCount();
+    start({});
+    start({ ...secrets, KEIHI_BACKUP_SCHEDULE: 'off' });
+    assert.equal(timer.mock.callCount(), before);
+    const stop = start(secrets);
+    assert.equal(timer.mock.callCount(), before + 1);
+    stop();
+    assert.equal(clear.mock.calls.at(-1)?.arguments[0], timer.mock.calls.at(-1)?.result);
+  });
+
+  test('JST の四半期ごとに成功した訓練を数える', () => {
+    const mark = (ok: boolean) => appendAudit(db, { actor: 'backup', action: 'backup.drill', entity: 'backup', payload: { ok } }, T0);
+    mark(false);
+    assert.ok(drillDue(db, +T0));
+    mark(true);
+    assert.equal(drillDue(db, Date.parse('2026-12-31T14:59Z')), false);
+    assert.ok(drillDue(db, Date.parse('2026-12-31T15:00Z')));
+  });
+
+  test('失敗した復元先が残る間は日次だけ実行し、削除後に訓練を再開する', async () => {
+    const target = path.join(dataDir, 'drill', 'drill-test');
+    await mkdir(target, { recursive: true });
+    appendAudit(db, { actor: 'backup', action: 'backup.drill', entity: 'backup', payload: { ok: false, kept_target: target } }, T0);
+    const tasks: string[] = [];
+    const warnings: string[] = [];
+    const logger = { warn: (msg: string) => void warnings.push(msg), info() {}, error() {} };
+    const cycle = backupCycle(async (task) => {
+      tasks.push(task);
+      return { code: 0, signal: null };
+    }, () => drillDue(db, +T0 + DAY, logger), logger);
+    await cycle();
+    assert.deepEqual(tasks, ['run']);
+    assert.equal(warnings.length, 1);
+    await rm(target, { recursive: true });
+    await cycle();
+    assert.deepEqual(tasks, ['run', 'run', 'drill']);
+    assert.equal(warnings.length, 1);
+  });
+
+  test('環境変数の保存先がファイル優先で無視されたら値を出さず警告する', async () => {
+    await writeFile(path.join(configDir, 'secrets.env'), 'RESTIC_PASSWORD=test-password');
+    const lines: string[] = [];
+    const record = (line: string) => void lines.push(line);
+    startBackupSchedule(db, { configDir, dataDir }, createLogger({ service: 'test', env: { LOG_FORMAT: 'json' }, out: record, err: record }), secrets)();
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /warn.*secrets.env/);
+    assert.doesNotMatch(lines[0], /test-password|test-repo|test-secret/);
+  });
+
+  test('多重実行を飛ばし、失敗時は訓練せず例外の値をログに残さない', async () => {
+    const tasks: string[] = [];
+    const messages: string[] = [];
+    const record = (...args: unknown[]) => void messages.push(JSON.stringify(args));
+    const cycle = backupCycle(async (task) => {
+      tasks.push(task);
+      if (tasks.length === 1) throw new Error(secrets.RESTIC_PASSWORD);
+      return { code: tasks.length === 2 ? null : 0, signal: tasks.length === 2 ? 'SIGTERM' : null };
+    }, () => true, { info: record, error: record });
+    await Promise.all([cycle(), cycle()]);
+    await cycle();
+    await cycle();
+    assert.deepEqual(tasks, ['run', 'run', 'run', 'drill']);
+    assert.match(messages.join(''), /"code":null,"signal":"SIGTERM"/);
+    assert.doesNotMatch(messages.join(''), /test-password/);
   });
 });
