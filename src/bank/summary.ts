@@ -3,13 +3,13 @@
 //   resolveTagsBulk）で決まるので SQL では絞れない。SQL で絞った行を CHUNK 件ずつ読み、効くタグで落としながら limit + 1 件まで集める。
 //   摘要の絞り込み（q）は normalizeVendor で揃えて description_norm への部分一致にする（揃えて空になる q は 400）。
 //   category=none は未分類（category が null）。既定は active = 1 の口座の明細だけ。include_inactive=1 で active = 0 の口座も含める。
-//   excluded（0 = 振替の除外を外す / 1 = 除外だけ）と receipt（match.ts の receipt）も同じく JS 側で絞る。vendor_key は
+//   excluded（0 = 集計対象だけ / 1 = 除外だけ）と receipt（match.ts の receipt）も同じく JS 側で絞る。vendor_key は
 //   description_norm の完全一致（SQL）。各行に receipt・receipt_hint・mail_hint（match.ts の createReceiptResolver）を付ける。
-// - 月次: その月の active = 1 の口座の明細から、振替・カードの引き落とし・チャージ（transfers.ts の excludedFromCashflow）を除いて集計する。
+// - 月次: その月の active = 1 の口座の明細から、振替・カードの引き落とし・チャージ・内訳を除いて集計する。
 //   by_category・by_tag・total に入金・出金ごとの件数（income_count・expense_count）、by_tag_category にタグ × カテゴリの組（分析の画面。#74）。どれも同じ 1 回のループで数える。
 //   除いた分は excluded に kind ごとの「その月に除いた明細」の行数と入金・出金で出す。月をまたぐ組でも、各月で
 //   「除く前の合計 = total + excluded」が成り立つ。
-// - 除く明細は有効な組（listActiveTransfers）の両側。transfers.ts の excludedFromCashflow と同じ集合を、kind 付きで 1 回で読む。
+// - 除く明細は有効な振替の両側と内訳口座の明細。excludedFromSummary で、kind 付きで 1 回で読む。
 import type { Db } from '../db/index.ts';
 import { normalizeVendor } from '../vendors/normalize.ts';
 import {
@@ -25,7 +25,7 @@ import {
 import { createReceiptResolver, DEFAULT_MATCH_WINDOWS, isReceiptStatus, type MailHintView, type MatchWindows, type ReceiptInfo, type ReceiptStatus } from './match.ts';
 import { categoryOrder } from './categories.ts';
 import { isCategory, isTag, resolveTagsBulk, type ResolvedTag, type TagDecisionSource } from './tags.ts';
-import { listActiveTransfers } from './transfers.ts';
+import { excludedFromSummary, type ExclusionKind } from './transfers.ts';
 import type { TransferKind } from './transferRepo.ts';
 
 export const MAX_LIMIT = 100;
@@ -71,6 +71,7 @@ export type TxnView = {
   tag_source: TagDecisionSource;
   // 振替・引き落とし・チャージとして月次の集計から除かれるか。
   excluded: boolean;
+  exclusion_reason?: 'breakdown';
   transfer_kind: TransferKind | null;
   // 照合（match.ts）。receipt は経費の明細のときだけ。
   receipt: ReceiptStatus | null;
@@ -173,17 +174,8 @@ export function parseTxnQuery(db: Db, q: Record<string, string | undefined>): Tx
   return out;
 }
 
-// 有効な組に入っている明細の ID → 組の kind（キーの集合が excludedFromCashflow と同じ）。
-function transferKinds(db: Db): Map<string, TransferKind> {
-  const m = new Map<string, TransferKind>();
-  for (const l of listActiveTransfers(db)) {
-    m.set(l.out_txn_id, l.kind);
-    if (l.in_txn_id) m.set(l.in_txn_id, l.kind);
-  }
-  return m;
-}
-
-function view(r: BankTxnListRow, t: ResolvedTag, kinds: Map<string, TransferKind>, m: ReceiptInfo): TxnView {
+function view(r: BankTxnListRow, t: ResolvedTag, kinds: Map<string, ExclusionKind>, m: ReceiptInfo): TxnView {
+  const reason = kinds.get(r.id);
   return {
     id: r.id,
     account_id: r.account_id,
@@ -197,7 +189,7 @@ function view(r: BankTxnListRow, t: ResolvedTag, kinds: Map<string, TransferKind
     category: t.category,
     tag_source: t.source,
     excluded: kinds.has(r.id),
-    transfer_kind: kinds.get(r.id) ?? null,
+    ...(reason === 'breakdown' ? { exclusion_reason: reason, transfer_kind: null } : { transfer_kind: reason ?? null }),
     receipt: m.receipt,
     receipt_hint: m.receipt_hint,
     mail_hint: m.mail_hint,
@@ -208,8 +200,8 @@ export function listTxns(db: Db, q: TxnQuery, opts: { matchWindows?: MatchWindow
   const limit = Math.min(Math.max(q.limit, 1), MAX_LIMIT);
   const byJs = q.tag !== undefined || q.category !== undefined || q.excluded !== undefined || q.receipt !== undefined;
   const chunk = byJs ? CHUNK : limit + 1;
-  const kinds = transferKinds(db);
-  const receipts = createReceiptResolver(db, opts.matchWindows ?? DEFAULT_MATCH_WINDOWS);
+  const kinds = excludedFromSummary(db);
+  const receipts = createReceiptResolver(db, opts.matchWindows ?? DEFAULT_MATCH_WINDOWS, kinds);
   const out: TxnView[] = [];
   let after = q.cursor ?? null;
   for (;;) {
@@ -248,7 +240,7 @@ export type MonthlySummary = {
   by_tag_category: ({ tag: Tag; category: string | null } & Counted)[];
   total: Counted & { net: number };
   // その月に除いた明細の行数と入金・出金。
-  excluded: ({ kind: TransferKind; count: number } & Amounts)[];
+  excluded: ({ kind: ExclusionKind; count: number } & Amounts)[];
 };
 
 export function isMonth(s: unknown): s is string {
@@ -292,7 +284,7 @@ const zero = (): Counted => ({ income: 0, expense: 0, income_count: 0, expense_c
 
 type AccountInfo = { order: number; includeInCashflow: boolean; active: boolean };
 
-function summarize(db: Db, month: string, kinds: Map<string, TransferKind>, accountInfo: Map<string, AccountInfo>, catOrder: Map<string, number>): MonthlySummary {
+function summarize(db: Db, month: string, kinds: Map<string, ExclusionKind>, accountInfo: Map<string, AccountInfo>, catOrder: Map<string, number>): MonthlySummary {
   const { from, to } = monthRange(month);
   const all = listBankTxnsBetween(db, from, to);
   const rows = all.filter((r) => !kinds.has(r.id));
@@ -317,11 +309,12 @@ function summarize(db: Db, month: string, kinds: Map<string, TransferKind>, acco
     if (!x) tc.set(t.category, (x = zero()));
     addCounted(x, r.side, r.amount);
   }
-  const excluded = new Map<TransferKind, { count: number } & Amounts>(TRANSFER_KINDS.map((k) => [k, { count: 0, income: 0, expense: 0 }]));
+  const excluded = new Map<ExclusionKind, { count: number } & Amounts>(TRANSFER_KINDS.map((k) => [k, { count: 0, income: 0, expense: 0 }]));
   for (const r of all) {
     const k = kinds.get(r.id);
     if (k === undefined) continue;
-    const e = excluded.get(k)!;
+    let e = excluded.get(k);
+    if (!e) excluded.set(k, (e = { count: 0, income: 0, expense: 0 }));
     e.count++;
     add(e, r.side, r.amount);
   }
@@ -350,8 +343,8 @@ function summarize(db: Db, month: string, kinds: Map<string, TransferKind>, acco
 
 // 月ごとの集計。months は YYYY-MM の並び（呼ぶ側で検証済み）。
 export function monthlySummaries(db: Db, months: readonly string[]): MonthlySummary[] {
-  const kinds = transferKinds(db);
-  const accountInfo = new Map(listAccounts(db).map((a, i) => [a.id, { order: i, includeInCashflow: a.include_in_cashflow === 1, active: a.active === 1 }]));
+  const kinds = excludedFromSummary(db);
+  const accountInfo = new Map(listAccounts(db).map((a, i) => [a.id, { order: i, includeInCashflow: a.breakdown !== 1 && a.include_in_cashflow === 1, active: a.active === 1 }]));
   const catOrder = categoryOrder(db);
   return months.map((m) => summarize(db, m, kinds, accountInfo, catOrder));
 }

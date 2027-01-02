@@ -1,6 +1,6 @@
 // 経費の一覧（docs/cashflow.md §16.1、GET /api/expenses）。期間（月の範囲、最大 MAX_EXPENSE_MONTHS か月）の経費の明細を
 // 月ごと・相手（description_norm）ごとに集計する。
-// - 経費の明細は match.ts の定義（効くタグが business・side = expense・振替の除外でない・active な口座）。receipt（receiptStatusBulk）が
+// - 経費の明細は match.ts の定義（効くタグが business・side = expense・振替・内訳でない・active な口座）。receipt（receiptStatusBulk）が
 //   null でない明細がちょうどそれなので、receipt で判定する。waiting_count は receipt = waiting の件数。
 // - months は古い順で、0 件の月も出す。
 // - vendors は amount の多い順（同額は件数の多い順、さらに vendor_key 順）に上位 MAX_VENDORS 件。残りがあれば「その他」1 行

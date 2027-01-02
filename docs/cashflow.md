@@ -8,9 +8,12 @@ V4・V5・V7・V8・V10・V11 は初期案のまま実装した（2026-11-06 暫
 口座・カード・PayPay の明細をローカル SQLite に集め、振替を除いた本当の収支を月ごとに見せ、予定支出（税金・保険・車検など）から 36 か月先までの月末残高と「月末に残す額」を出す（requirements-v2 §1）。
 
 ## 1. データの流れ
+
+**内訳の口座**（0018）。マスタ同期で取り込んだ wallet の名前を NFKC 正規化して小文字にし、`amazon` または `アマゾン` を含む場合は、未判定（`breakdown IS NULL`）のときだけ `breakdown = 1`、`include_in_cashflow = 0` にする。既存の口座も次の同期で判定する。変更前後を `money_account.updated`（actor = system）に残す。ほかの口座は未判定のまま。人が設定した 0 / 1 は同期で上書きしない。
+
 | 段 | 何をするか | 書く表 | コード |
 |---|---|---|---|
-| 1. 口座 | daily のマスタ同期で freee の walletable ごとに口座を upsert（既にあれば name だけ更新）。CSV だけの口座は `POST /api/accounts` | money_accounts | `src/masters/sync.ts`・`src/bank/accounts.ts` |
+| 1. 口座 | daily のマスタ同期で freee の walletable ごとに口座を upsert（既にあれば名前を更新し、未判定なら上記の条件で内訳に設定）。CSV だけの口座は `POST /api/accounts` | money_accounts | `src/masters/sync.ts`・`src/bank/accounts.ts` |
 | 2. ジョブ | daily が `sync_bank` を 1 件積む（未完了があれば積まない）。「今すぐ同期」も積むが前回から 10 分以内は積まない | jobs | `src/worker/handlers/daily.ts`・`src/bank/sync.ts` |
 | 3. 取得 | freee `wallet_txns`（limit 100、offset でページング）を口座ごとに取り、外部 ID で upsert。続けて `walletables` の last_balance を残高に追記 | bank_txns・bank_txn_sources・account_balances・sync_status | `src/bank/sync.ts` |
 | 4. 振替検出 | 同期で 1 件以上取れたら「今回見た明細の最小日 − 2×transfer_window_days 〜 今日」で検出。失敗しても同期の結果は変えない | transfer_links | `src/worker/handlers/syncBank.ts`・`src/bank/transfers.ts` |
@@ -35,13 +38,13 @@ V4・V5・V7・V8・V10・V11 は初期案のまま実装した（2026-11-06 暫
 | 残高 | 明細の後に `listWalletables` の last_balance を as_of_date=今日・source=freee_walletable で追記。カードと残高 null は追記しない。予算で止まった回は取らない |
 | 一部失敗 | 他の口座は続け、最後に例外を投げてジョブの再試行に回す |
 
-## 2. テーブル（0005_bank・0006_cashflow・0009_recurrence_v2・0010_large_expenses・0013_txn_tags_batch・0014_bank_categories）
+## 2. テーブル（0005_bank・0006_cashflow・0009_recurrence_v2・0010_large_expenses・0013_txn_tags_batch・0014_bank_categories・0018_breakdown）
 日付は JST の暦日 `YYYY-MM-DD`、時刻は UTC ISO8601、金額は整数の円。追記専用・不変の列は SQLite のトリガで拒否する。
 mvp-plan-v3 §7 では 0007_cashflow だったが、0006_mcp を後回しにしたので 0006_cashflow に繰り上げた（`0006_cashflow.sql` 冒頭）。
 
 | 表 | 1 行の意味 | 書き方（更新してよい列） |
 |---|---|---|
-| money_accounts | 口座 1 つ（freee の walletable か CSV だけの口座）。`UNIQUE(provider, freee_walletable_id)` | 設定の列だけ: name・default_tag・mcp_visibility・include_in_cashflow・card_settlement_account_id・card_settlement_pattern・active・updated_at。削除のトリガは無いが削除する経路も無い |
+| money_accounts | 口座 1 つ（freee の walletable か CSV だけの口座）。`UNIQUE(provider, freee_walletable_id)` | 設定の列だけ: name・default_tag・mcp_visibility・breakdown・include_in_cashflow・card_settlement_account_id・card_settlement_pattern・active・updated_at。削除のトリガは無いが削除する経路も無い |
 | bank_txns | 入出金 1 件（API と CSV から来ても 1 行）。amount > 0、向きは side | 削除禁止。更新は freee_status・due_amount・last_seen_at と、NULL の balance を埋めることだけ |
 | bank_txn_sources | 明細の取得元。`UNIQUE(account_id, source, external_id)` | 追記専用。口座が明細と違うと INSERT を拒否 |
 | csv_imports | CSV 取り込み 1 回。`UNIQUE(account_id, file_sha256)` | 追記専用（書く処理は T105 で未実装） |
@@ -68,6 +71,9 @@ mvp-plan-v3 §7 では 0007_cashflow だったが、0006_mcp を後回しにし�
 - `dedupAndInsert` はまだどこからも呼ばれていない。freee の同期（sync.ts）は段 1 相当の upsert を自前で行う。CSV 取り込み（T105）から呼ぶ想定【推測】。
 
 ## 4. 振替検出（`src/bank/transfers.ts`、T107）
+
+内訳の口座は出金・入金とも振替の候補にしない。既存の組も片側が内訳なら、設定中は組を無効として扱う。履歴は残し、相手側の入出金は集計に戻す。解除時に同じ明細が複数の有効な組に含まれる場合は seq 最大の組だけを使う。
+
 | kind | 条件 | 組 |
 |---|---|---|
 | card_settlement | カード口座に card_settlement_account_id（bank の口座だけ指定可）と card_settlement_pattern があり、その銀行口座の出金の摘要がパターンを含む（両側を取引先名の正規化で比べる） | 出金 1 件だけ（in_txn_id NULL） |
@@ -117,7 +123,10 @@ mvp-plan-v3 §7 では 0007_cashflow だったが、0006_mcp を後回しにし�
 予定台帳の category（tax / insurance / car / savings / other / income）はこれとは別の一覧。savings は direction=out だけ（in は 400 `invalid_category_for_direction`）。資金繰りの計算では他の支出と同じく残高から引く。
 
 ## 6. 月次集計（`src/bank/summary.ts`、T110）
-- その月の、使っている口座（active=1）の明細から、§4 の除外を除いて合計する。`include_in_cashflow` では絞らない。active=0 の口座は by_account にも出さないので、`by_account[].active` は常に true（互換のため残している）。
+
+月次・分析・未設定・領収書待ち・経費一覧・領収書の自動照合は `excludedFromSummary` を使う。内訳に自動で付いた領収書は支払い側で再照合できる。手動で確定した紐付けは維持する。内訳の明細はすべて照合待ちとし、カードなど支払い側だけを数える。内訳がある月だけ `excluded` に `kind = breakdown` の件数・入金・出金を加える。明細一覧では `excluded: true`、`exclusion_reason: "breakdown"`、`transfer_kind: null` を返す。見通し・残高・周期検出・大きな出費・ホームの今月の支出からは、見通しの設定にかかわらず内訳を外す。
+
+- その月の、使っている口座（active=1）の明細から、§4 の振替と内訳の明細を除いて合計する。`include_in_cashflow` では絞らない。active=0 の口座は by_account にも出さないので、`by_account[].active` は常に true（互換のため残している）。
 - 出すもの: by_account（income・expense・net と include_in_cashflow・active）、by_category（台帳の順 = sort_order → id。台帳に無い値はその後、未分類は最後。移行直後は固定 13 種の順のまま）、by_tag、total。
 - 件数: by_category・by_tag・total に `income_count`・`expense_count`（入金・出金それぞれの件数）。
 - `by_tag_category`（分析の画面のクロス表。#74）: `[{tag, category, income, expense, income_count, expense_count}]`。件数のある組だけ（金額が 0 でも件数があれば出す）。並びは tag 順（business → private → unset）→ カテゴリの台帳の順（by_category と同じ）→ 未分類（null）最後。各月で「合計 = total」「tag ごとの合計 = by_tag」「category ごとの合計 = by_category」が成り立ち、各セルの金額と件数は `GET /api/bank_txns?from&to&tag&category&side&excluded=0` の合計・件数と一致する（side=expense なら expense と expense_count）。集計は by_category などと同じ 1 回のループ。
@@ -157,7 +166,7 @@ mvp-plan-v3 §7 では 0007_cashflow だったが、0006_mcp を後回しにし�
 - 受け入れ: 台帳に direction=out・origin=detected で入れる。名前の既定は正規化摘要、category の既定は other、notify_days_before は 14、amount_kind は候補のまま（amount は上書きできる）。anchor_date は「出現日の『日』の最頻値（月末が多ければ月末）を最後の出現月に当て、周期を 1 回足した日」。
 
 ## 8. 資金繰り表（`src/cashflow/forecast.ts`、T303・V11）
-対象口座 = `include_in_cashflow = 1` かつ `active = 1`。今月を 1 か月目として既定 36 か月（1〜60）。
+対象口座 = 内訳以外で `include_in_cashflow = 1` かつ `active = 1`。今月を 1 か月目として既定 36 か月（1〜60）。
 
 | 項目 | 式 |
 |---|---|
@@ -188,10 +197,10 @@ mvp-plan-v3 §7 では 0007_cashflow だったが、0006_mcp を後回しにし�
 |---|---|---|
 | GET /api/accounts | ― | `{accounts}`。列 + sync_status + latest_balance |
 | POST /api/accounts | `{name, kind}` | 201。CSV だけの口座（source=csv） |
-| PATCH /api/accounts/:id | default_tag・mcp_visibility・include_in_cashflow・card_settlement_account_id（bank の口座だけ）・card_settlement_pattern（1〜200 字）・active | 変わった列を `money_account.updated` に |
+| PATCH /api/accounts/:id | default_tag・mcp_visibility・breakdown・include_in_cashflow・card_settlement_account_id（bank の口座だけ）・card_settlement_pattern（1〜200 字）・active | 変わった列を `money_account.updated` に |
 | POST /api/bank/sync | ― | `{job_id, created}`。未完了があるか 10 分以内なら積まない |
 | GET /api/bank/status | ― | 口座ごとの last_sync_at・last_ok_at・last_error・last_csv_at・backfill_done_until |
-| GET /api/bank_txns | from・to・account_id・tag・category（none = 未分類）・side・amount_min・amount_max・q（正規化して部分一致）・include_inactive（0/1。既定 0 は使っている口座（active=1）だけ、1 で全口座）・excluded（0/1）・vendor_key（description_norm の完全一致、1〜200 字）・receipt（§16）・cursor・limit（1〜100） | `{items, next_cursor}`。items に tag・category・tag_source・excluded・transfer_kind・receipt・receipt_hint |
+| GET /api/bank_txns | from・to・account_id・tag・category（none = 未分類）・side・amount_min・amount_max・q（正規化して部分一致）・include_inactive（0/1。既定 0 は使っている口座（active=1）だけ、1 で全口座）・excluded（0/1）・vendor_key（description_norm の完全一致、1〜200 字）・receipt（§16）・cursor・limit（1〜100） | `{items, next_cursor}`。items に tag・category・tag_source・excluded・exclusion_reason（内訳のみ）・transfer_kind・receipt・receipt_hint |
 | GET /api/summary/monthly | `month=YYYY-MM` か `from&to`（最大 36 か月） | MonthlySummary か `{months}`。by_category・by_tag・total に income_count・expense_count、by_tag_category（§6） |
 | GET /api/bank/overview | ― | ホーム用。balances（対象口座の最新残高。カードは null で total に入れない）・reserve・available（total − reserve）・untagged_count・cards_without_settlement・open_candidates・upcoming_due・this_month（income・expense は月次集計のうち対象口座の分、all_income・all_expense は使っている口座（active=1）すべて、残りは今月 1 か月の資金繰り表）。untagged_count は一覧（`tag=unset`）の既定と一致させるため使っている口座（active=1）すべて・sync・receipt_waiting_count（§16）（`src/bank/overview.ts`） |
 | GET /api/balance_history | months（1〜60、既定 12） | `{months: [{month, total, by_account}]}`。対象口座のうちカード以外の月末残高（月末〈今月は今日〉までの account_balances の最後と、明細の最後の balance のうち日付が新しいほう。同じ日なら account_balances。今日より後は見ない。無ければ 0）（`src/bank/balanceHistory.ts`） |
@@ -233,6 +242,9 @@ mvp-plan-v3 §7 では 0007_cashflow だったが、0006_mcp を後回しにし�
 コードの定数（設定に無い）: 振り返り 35 日、backfill 3 か月、ページ 100 件・上限 50 ページ、今すぐ同期の間隔 10 分、周期検出の対象 26 か月・±5%、残高の鮮度 7 日、通知の既定 14 日、学習の閾値 3 回。
 
 ## 12. 運用の注意
+
+カードの口座は内訳にできず、`breakdown: true` への変更は 400。カード以外の口座の「ほかの支払いの内訳として扱う」をオンにすると、同期と明細の閲覧を続けながら、残高と収支から外せる。口座 API の `breakdown` は真偽値（未判定なら省略）。オンのまま `include_in_cashflow: true` に変更すると 400。内訳をオフにしても見通しには自動で戻らない。必要なら「見通しに含める」もオンにする。内訳だけにある購入や返金は集計されない。分類や領収書は支払い側に付ける。
+
 1. **カードの引落元とパターンを必ず設定する。** カード口座を PATCH で `card_settlement_account_id`（銀行口座）と `card_settlement_pattern`（引き落としの摘要に含まれる文字）にしないと、カードの利用と銀行の引き落としが両方とも支出になる（月次・周期検出・資金繰りの予定外の目安のすべて）。パターンに何を入れるかは銀行の摘要を見て決める【推測: 例「ミツイスミトモカード」のようなカナ表記】。
 2. **資金繰りの対象から外す口座**は `include_in_cashflow = false`、使わない口座（切り替え前の事業所など）は `active = false`。外した口座が相手の振替は、資金繰りの予定外の目安では除かれず出金として数える。
 3. **収入は予定台帳に入れないと予測に乗らない。** 周期検出は支出だけを拾い、予定外の収入は既定で足さない。売上・給与などは `direction=in`・`category=income` で手入力する。

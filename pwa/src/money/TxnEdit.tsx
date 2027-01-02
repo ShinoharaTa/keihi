@@ -126,7 +126,7 @@ export function TxnEdit({ wide, txn, draft, dirty, pos, next, cats, saving, erro
         </span>
         <b>{txn.description}</b>
         <span class={txn.side === 'income' ? 'edit-amount income' : 'edit-amount'}>{signedYen(txn.side, txn.amount)}</span>
-        {txn.excluded && <span class="sub">口座どうしの移動のため、収支の集計には入りません。</span>}
+        {txn.excluded && <span class="sub">{txn.exclusion_reason === 'breakdown' ? 'カード照合待ちのため、収支の集計には入りません。' : '口座どうしの移動のため、収支の集計には入りません。'}</span>}
         {txn.tag_source === 'rule' && <span class="sub">ルールで分類されています。</span>}
       </div>
       <fieldset class="group">

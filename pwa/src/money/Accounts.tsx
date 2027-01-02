@@ -12,6 +12,7 @@ import {
   ACCOUNT_KIND_LABELS,
   accountDraft,
   accountPatch,
+  toggleBreakdown,
   cardUsage,
   CSV_ACCOUNT_KINDS,
   CSV_ERRORS_SHOWN,
@@ -147,14 +148,14 @@ export function CsvAccountForm({
   );
 }
 
-export function Switch({ label, sub, checked, onChange }: { label: string; sub?: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Switch({ label, sub, checked, disabled, onChange }: { label: string; disabled?: boolean; sub?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label class="switch">
       <span>
         <b class="small">{label}</b>
         {sub && <span class="sub">{sub}</span>}
       </span>
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
+      <input type="checkbox" role="switch" disabled={disabled} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} />
       <span class="knob" aria-hidden="true" />
     </label>
   );
@@ -294,7 +295,21 @@ export function AccountCard({
             <legend>既定のタグ</legend>
             <Choice label="既定のタグ" cols={3} options={TAG_ORDER.map((t) => ({ value: t, label: TAG_SEG_LABELS[t] }))} value={draft.default_tag} onChange={(t) => onDraft({ ...draft, default_tag: t })} />
           </fieldset>
-          <Switch label="見通しに含める" sub="残高と予定にない支出の目安に入れる" checked={draft.include_in_cashflow} onChange={(v) => onDraft({ ...draft, include_in_cashflow: v })} />
+          {a.kind !== 'card' && (
+            <Switch
+              label="ほかの支払いの内訳として扱う"
+              sub="二重に数えないよう、この口座の明細は収支から外します。"
+              checked={draft.breakdown}
+              onChange={(v) => onDraft(toggleBreakdown(a, draft, v))}
+            />
+          )}
+          <Switch
+            label="見通しに含める"
+            sub={draft.breakdown ? '内訳の口座は見通しに含められません。' : '残高と予定にない支出の目安に入れる'}
+            disabled={draft.breakdown}
+            checked={draft.include_in_cashflow}
+            onChange={(v) => onDraft({ ...draft, include_in_cashflow: v })}
+          />
           <fieldset class="group">
             <legend>AI に見せる範囲</legend>
             <Choice label="AI に見せる範囲" cols={3} options={VISIBILITY_ORDER.map((v) => ({ value: v, label: VISIBILITY_LABELS[v] }))} value={draft.mcp_visibility} onChange={(v) => onDraft({ ...draft, mcp_visibility: v })} />

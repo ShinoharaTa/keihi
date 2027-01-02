@@ -1,5 +1,5 @@
 // 明細 ⇔ 証憑の照合と領収書待ち（docs/mvp-plan-v3.md T206・T207、docs/cashflow.md §16、0011_matches.sql）。
-// - 経費の明細: 効くタグ（tags.ts）が business、side = expense、振替の除外（transfers.ts の excludedFromCashflow）でない、active な口座の明細。
+// - 経費の明細: 効くタグ（tags.ts）が business、side = expense、振替・内訳の除外（transfers.ts の excludedFromSummary）でない、active な口座の明細。
 //   照合の候補にできる明細は、これに加えてタグが unset の支出も入れる（private は入れない）。
 // - 候補にできる証憑: documents.status が rejected / duplicate / personal 以外。値は最新の reviews の版（txn_date・amount・vendor）、
 //   無ければ最新の extractions（txn_date・amount_total・vendor_name）。
@@ -23,7 +23,7 @@ import { tx, type Db } from '../db/index.ts';
 import { log } from '../log.ts';
 import { normalizeVendor } from '../vendors/normalize.ts';
 import { resolveTagsBulk, type ResolvedTag } from './tags.ts';
-import { excludedFromCashflow } from './transfers.ts';
+import { excludedFromSummary, type ExclusionKind } from './transfers.ts';
 
 export const UNMATCHABLE_STATUSES: readonly string[] = ['rejected', 'duplicate', 'personal'];
 export const MATCHED_STATUSES: readonly string[] = ['approved', 'sent', 'verified'];
@@ -173,18 +173,19 @@ function loadTxnsByIds(db: Db, ids: readonly string[]): MatchTxn[] {
   return db.prepare(`${TXN_SELECT} WHERE t.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)) as MatchTxn[];
 }
 
-// 照合の候補になりうる明細（active な口座の支出）。タグと振替の除外は呼ぶ側で落とす。
+// 照合の候補になりうる明細（active な口座の支出）。タグと振替・内訳の除外は呼ぶ側で落とす。
 function loadExpenseTxns(db: Db): MatchTxn[] {
   return db.prepare(`${TXN_SELECT} WHERE t.side = 'expense' AND a.active = 1 ORDER BY t.txn_date, t.id`).all() as MatchTxn[];
 }
 
-type LatestRow = TxnMatchRow & { txn_amount: number };
+type LatestRow = TxnMatchRow & { txn_amount: number; breakdown?: number | null };
 
 // 組ごとの最新の行（明細の金額付き）。
 function loadLatestRows(db: Db): LatestRow[] {
   return db
     .prepare(
-      `SELECT m.*, t.amount AS txn_amount FROM txn_matches m JOIN bank_txns t ON t.id = m.bank_txn_id
+      `SELECT m.*, t.amount AS txn_amount, a.breakdown FROM txn_matches m JOIN bank_txns t ON t.id = m.bank_txn_id
+       JOIN money_accounts a ON a.id = t.account_id
        WHERE m.seq = (SELECT max(seq) FROM txn_matches x WHERE x.bank_txn_id = m.bank_txn_id AND x.document_id = m.document_id)
        ORDER BY m.seq`,
     )
@@ -256,12 +257,12 @@ function isEffective(r: LatestRow, d: DocValue | undefined): boolean {
 }
 
 // 経費の明細か（receipt を出す明細）。
-function isExpenseTxn(t: MatchTxn, tag: ResolvedTag | undefined, excluded: ReadonlySet<string>): boolean {
+function isExpenseTxn(t: MatchTxn, tag: ResolvedTag | undefined, excluded: ReadonlyMap<string, ExclusionKind>): boolean {
   return t.side === 'expense' && t.account_active === 1 && !excluded.has(t.id) && tag?.tag === 'business';
 }
 
 // 照合の候補にできる明細か（経費 + unset の支出）。
-function isMatchableTxn(t: MatchTxn, tag: ResolvedTag | undefined, excluded: ReadonlySet<string>): boolean {
+function isMatchableTxn(t: MatchTxn, tag: ResolvedTag | undefined, excluded: ReadonlyMap<string, ExclusionKind>): boolean {
   return t.side === 'expense' && t.account_active === 1 && !excluded.has(t.id) && (tag?.tag === 'business' || tag?.tag === 'unset');
 }
 
@@ -288,7 +289,8 @@ function loadContext(db: Db, windows: MatchWindows): Ctx {
     const l = linksByTxn.get(r.bank_txn_id);
     if (l) l.push(r);
     else linksByTxn.set(r.bank_txn_id, [r]);
-    linkedDocs.add(r.document_id);
+    // 内訳に自動で付いた証憑は支払い側で再照合できるようにする。人の確定は維持する。
+    if (r.state !== 'auto' || r.breakdown !== 1) linkedDocs.add(r.document_id);
   }
   const docsByAmount = new Map<number, DocValue[]>();
   for (const d of docs.values()) {
@@ -357,7 +359,7 @@ export function runMatching(db: Db, now: Date, opts: RunMatchingOptions = {}): T
   const windows = opts.windows ?? DEFAULT_MATCH_WINDOWS;
   return tx(db, () => {
     const ctx = loadContext(db, windows);
-    const excluded = excludedFromCashflow(db);
+    const excluded = excludedFromSummary(db);
     const all = loadExpenseTxns(db).filter((t) => !excluded.has(t.id));
     const tags = resolveTagsBulk(db, all.map((t) => t.id));
     const txns = all.filter((t) => isMatchableTxn(t, tags.get(t.id), excluded));
@@ -441,9 +443,8 @@ function mailHintOf(hints: Map<number, MailHintRow[]>, t: MatchTxn, w: MatchWind
 }
 
 // 明細 ID → receipt・receipt_hint を返す関数。証憑・組の状態は作るときに 1 回だけ読む（一覧のループで何度も呼ぶ）。
-export function createReceiptResolver(db: Db, windows: MatchWindows = DEFAULT_MATCH_WINDOWS): (txnIds: readonly string[]) => Map<string, ReceiptInfo> {
+export function createReceiptResolver(db: Db, windows: MatchWindows = DEFAULT_MATCH_WINDOWS, excluded = excludedFromSummary(db)): (txnIds: readonly string[]) => Map<string, ReceiptInfo> {
   const ctx = loadContext(db, windows);
-  const excluded = excludedFromCashflow(db);
   const hints = loadMailHints(db);
   return (txnIds) => {
     const out = new Map<string, ReceiptInfo>();
@@ -478,7 +479,7 @@ export function txnMatches(db: Db, txnId: string, windows: MatchWindows = DEFAUL
   if (!t) return null;
   const ctx = loadContext(db, windows);
   const links = (ctx.linksByTxn.get(t.id) ?? []).map((r) => linkView(r, ctx.docs.get(r.document_id)!, t));
-  const excluded = excludedFromCashflow(db);
+  const excluded = excludedFromSummary(db);
   const matchable = isMatchableTxn(t, resolveTagsBulk(db, [t.id]).get(t.id), excluded);
   const candidates = matchable ? candidatesOf(ctx, t).slice(0, MAX_CANDIDATES).map(candidateView) : [];
   return { links, candidates };

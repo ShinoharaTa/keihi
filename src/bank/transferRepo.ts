@@ -56,15 +56,29 @@ export function listTxnsWithAccount(db: Db, range: { from?: string; to?: string 
   return db
     .prepare(
       `SELECT t.rowid AS seq, t.*, a.kind AS account_kind FROM bank_txns t JOIN money_accounts a ON a.id = t.account_id
-       WHERE a.active = 1 AND (? IS NULL OR t.txn_date >= ?) AND (? IS NULL OR t.txn_date <= ?)
+       WHERE a.active = 1 AND a.breakdown IS NOT 1 AND (? IS NULL OR t.txn_date >= ?) AND (? IS NULL OR t.txn_date <= ?)
        ORDER BY t.txn_date, t.rowid`,
     )
     .all(range.from ?? null, range.from ?? null, range.to ?? null, range.to ?? null) as TxnWithAccount[];
 }
 
 // 組（out_txn_id, in_txn_id）ごとの最新の行（seq 最大）。
-const LATEST = `SELECT l.* FROM transfer_links l
-  WHERE l.seq = (SELECT max(m.seq) FROM transfer_links m WHERE m.out_txn_id = l.out_txn_id AND m.in_txn_id IS l.in_txn_id)`;
+// 内訳の解除後に別の組と重なったら、同じ出金・入金を使う最新の有効な組だけを採用する。
+const LATEST = `WITH pairs AS (
+  SELECT l.* FROM transfer_links l
+  WHERE NOT EXISTS (
+    SELECT 1 FROM bank_txns t JOIN money_accounts a ON a.id = t.account_id
+    WHERE t.id IN (l.out_txn_id, l.in_txn_id) AND a.breakdown = 1
+  ) AND l.seq = (SELECT max(m.seq) FROM transfer_links m WHERE m.out_txn_id = l.out_txn_id AND m.in_txn_id IS l.in_txn_id)
+)
+SELECT p.* FROM pairs p
+JOIN (
+  SELECT seq, max(seq) OVER (PARTITION BY out_txn_id) AS last_out,
+    max(seq) OVER (PARTITION BY in_txn_id) AS last_in
+  FROM pairs WHERE state = 'active'
+) latest ON latest.seq = p.seq
+WHERE p.seq = latest.last_out AND (p.in_txn_id IS NULL OR p.seq = latest.last_in)
+UNION ALL SELECT * FROM pairs WHERE state = 'rejected'`;
 
 // 明細が active な口座のものか。
 const activeTxn = (col: string, a: string) =>

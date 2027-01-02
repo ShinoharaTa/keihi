@@ -221,7 +221,7 @@ export function listExpenseTxnsForDetect(db: Db, from: string, to: string): Dete
   return db
     .prepare(
       `SELECT t.id, t.account_id, t.txn_date, t.amount, t.description_norm FROM bank_txns t
-       JOIN money_accounts a ON a.id = t.account_id AND a.active = 1 AND a.include_in_cashflow = 1
+       JOIN money_accounts a ON a.id = t.account_id AND a.active = 1 AND a.include_in_cashflow = 1 AND a.breakdown IS NOT 1
        WHERE t.side = 'expense' AND t.txn_date >= ? AND t.txn_date <= ? ORDER BY t.account_id, t.description_norm, t.txn_date, t.id`,
     )
     .all(from, to) as DetectTxnRow[];
@@ -279,7 +279,7 @@ export function listCashflowAccounts(db: Db): CashflowAccountRow[] {
        FROM money_accounts a
        LEFT JOIN account_balances b ON b.seq = (
          SELECT seq FROM account_balances WHERE account_id = a.id ORDER BY as_of_date DESC, seq DESC LIMIT 1)
-      WHERE a.include_in_cashflow = 1 AND a.active = 1
+      WHERE a.include_in_cashflow = 1 AND a.breakdown IS NOT 1 AND a.active = 1
       ORDER BY a.created_at, a.id`,
   ).all() as CashflowAccountRow[];
 }
@@ -291,7 +291,7 @@ export function listCashflowTxns(db: Db, from: string, to: string): CashflowTxnR
   return db.prepare(
     `SELECT t.id, t.account_id, t.txn_date, t.amount, t.side
        FROM bank_txns t JOIN money_accounts a ON a.id = t.account_id
-      WHERE a.include_in_cashflow = 1 AND a.active = 1 AND t.txn_date >= ? AND t.txn_date <= ?
+      WHERE a.include_in_cashflow = 1 AND a.breakdown IS NOT 1 AND a.active = 1 AND t.txn_date >= ? AND t.txn_date <= ?
       ORDER BY t.txn_date, t.id`,
   ).all(from, to) as CashflowTxnRow[];
 }
@@ -300,7 +300,7 @@ export function listCashflowTxns(db: Db, from: string, to: string): CashflowTxnR
 export function firstCashflowTxnDate(db: Db): string | null {
   const r = db.prepare(
     `SELECT min(t.txn_date) d FROM bank_txns t JOIN money_accounts a ON a.id = t.account_id
-      WHERE a.include_in_cashflow = 1 AND a.active = 1`,
+      WHERE a.include_in_cashflow = 1 AND a.breakdown IS NOT 1 AND a.active = 1`,
   ).get() as { d: string | null };
   return r.d;
 }
@@ -340,7 +340,7 @@ export function listLargeExpenseTxns(db: Db, from: string, to: string, minAmount
   return db
     .prepare(
       `SELECT t.id, t.account_id, a.name AS account_name, t.txn_date, t.amount, t.description, t.description_norm FROM bank_txns t
-       JOIN money_accounts a ON a.id = t.account_id AND a.active = 1 AND a.include_in_cashflow = 1
+       JOIN money_accounts a ON a.id = t.account_id AND a.active = 1 AND a.include_in_cashflow = 1 AND a.breakdown IS NOT 1
        WHERE t.side = 'expense' AND t.amount >= ? AND t.txn_date >= ? AND t.txn_date <= ? ORDER BY t.txn_date DESC, t.id DESC`,
     )
     .all(minAmount, from, to) as LargeExpenseTxnRow[];

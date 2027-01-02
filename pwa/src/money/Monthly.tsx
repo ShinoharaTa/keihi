@@ -34,7 +34,7 @@ import type { Go } from '../nav/route.ts';
 
 export type Count = { n: number; more: boolean } | null;
 const countText = (c: Count) => (c ? `${c.n}${c.more ? '+' : ''}` : '');
-const EX_LABELS = { ...KIND_LABELS, card_settlement: 'カード引落' };
+const EX_LABELS = { ...KIND_LABELS, breakdown: 'カード照合待ち', card_settlement: 'カード引落' };
 
 export function MonthBar({ month, today, onSelect }: { month: string; today: string; onSelect: (m: string) => void }) {
   const cur = today.slice(0, 7);
@@ -184,7 +184,7 @@ export function MonthlyView({
           <h2 id="m-excl">
             集計に入れていないもの
           </h2>
-          <p class="sub">口座どうしの移動は、二重に数えないよう収入にも支出にも入れていません。</p>
+          <p class="sub">二重に数えないよう、次の明細は収入にも支出にも入れていません。</p>
           {cur.excluded.map((r) => (
             <div key={r.kind} class="row">
               <span>

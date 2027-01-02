@@ -1711,6 +1711,17 @@ button.txn-row {
   text-align: right;
   white-space: nowrap;
 }
+.txn-kind.txn-breakdown {
+  white-space: normal;
+}
+@media (max-width: 899px) {
+  .txn-kind.txn-breakdown {
+    grid-area: 3 / 2 / 4 / 5;
+  }
+  .txn-row:has(.txn-breakdown) .txn-acct {
+    grid-column: 2 / 5;
+  }
+}
 .txn-off .txn-name,
 .txn-off .amount {
   color: var(--ink2);

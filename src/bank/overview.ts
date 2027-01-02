@@ -20,7 +20,7 @@ import { listAccounts, listAllBankTxnIds, listBankTxnsBetween } from './repo.ts'
 import { monthlySummary } from './summary.ts';
 import { bankSummary } from './sync.ts';
 import { resolveTagsBulk } from './tags.ts';
-import { excludedFromCashflow } from './transfers.ts';
+import { excludedFromSummary } from './transfers.ts';
 
 export type Overview = {
   today: string;
@@ -69,17 +69,17 @@ export function buildOverview(db: Db, opts: OverviewOptions): Overview {
   const summary = monthlySummary(db, today.slice(0, 7));
   const target = summary.by_account.filter((a) => a.include_in_cashflow && a.active);
 
-  const excluded = excludedFromCashflow(db);
+  const excluded = excludedFromSummary(db);
   const ids = listAllBankTxnIds(db).filter((id) => !excluded.has(id));
   let untagged = 0;
   for (const t of resolveTagsBulk(db, ids).values()) if (t.tag === 'unset') untagged++;
 
   const waitingIds = listBankTxnsBetween(db, monthsBeforeStart(today, RECEIPT_WAITING_MONTHS), today).map((r) => r.id);
   let waiting = 0;
-  for (const m of createReceiptResolver(db, opts.matchWindows ?? DEFAULT_MATCH_WINDOWS)(waitingIds).values()) if (m.receipt === 'waiting') waiting++;
+  for (const m of createReceiptResolver(db, opts.matchWindows ?? DEFAULT_MATCH_WINDOWS, excluded)(waitingIds).values()) if (m.receipt === 'waiting') waiting++;
 
   const cards = listAccounts(db)
-    .filter((a) => a.kind === 'card' && a.active === 1 && (!a.card_settlement_account_id || !a.card_settlement_pattern))
+    .filter((a) => a.kind === 'card' && a.breakdown !== 1 && a.active === 1 && (!a.card_settlement_account_id || !a.card_settlement_pattern))
     .map((a) => ({ account_id: a.id, name: a.name }));
 
   const sync = bankSummary(db);
