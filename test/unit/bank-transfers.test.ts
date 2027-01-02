@@ -395,8 +395,8 @@ describe('無効にした口座（active=0）の明細', () => {
       const [out] = addTxns(db, acc, [['A', '2026-10-01', 5000, 'expense', 'PAYPAY']]);
       const made = detectTransfers(db, { windowDays: 3, now: new Date(now) });
       assert.deepEqual(made.map((l) => [l.out_txn_id, l.in_txn_id, l.kind]), [[out, charge, 'charge']]);
-      assert.deepEqual(excludedFromCashflow(db), new Set([oldOut, out, charge]));
-      // 同じチャージが 2 つの active な組に入っても、月次の excluded は二重にならない（無効な口座の出金は集計に入らない）。
+      assert.deepEqual(excludedFromCashflow(db), new Set([out, charge]));
+      // 同じチャージを使う最新の組だけが有効。旧口座を再開しても古い組は復活しない。
       const m = monthlySummary(db, '2026-10');
       assert.deepEqual(m.excluded.find((e) => e.kind === 'charge'), { kind: 'charge', count: 2, income: 5000, expense: 5000 });
       assert.deepEqual(m.total, { income: 0, expense: 0, income_count: 0, expense_count: 0, net: 0 });

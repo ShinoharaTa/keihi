@@ -12,6 +12,7 @@ import {
   ACCOUNT_KIND_LABELS,
   accountDraft,
   accountPatch,
+  toggleBreakdown,
   cardUsage,
   CSV_ACCOUNT_KINDS,
   CSV_ERRORS_SHOWN,
@@ -294,14 +295,17 @@ export function AccountCard({
             <legend>既定のタグ</legend>
             <Choice label="既定のタグ" cols={3} options={TAG_ORDER.map((t) => ({ value: t, label: TAG_SEG_LABELS[t] }))} value={draft.default_tag} onChange={(t) => onDraft({ ...draft, default_tag: t })} />
           </fieldset>
-          <Switch
-            label="ほかの支払いの内訳として扱う"
-            checked={draft.breakdown}
-            onChange={(v) => onDraft({ ...draft, breakdown: v, include_in_cashflow: v ? false : draft.include_in_cashflow })}
-          />
+          {a.kind !== 'card' && (
+            <Switch
+              label="ほかの支払いの内訳として扱う"
+              sub="二重に数えないよう、この口座の明細は収支から外します。"
+              checked={draft.breakdown}
+              onChange={(v) => onDraft(toggleBreakdown(a, draft, v))}
+            />
+          )}
           <Switch
             label="見通しに含める"
-            sub={draft.breakdown ? '二重に数えないよう、内訳の口座は見通しから外します。' : '残高と予定にない支出の目安に入れる'}
+            sub={draft.breakdown ? '内訳の口座は見通しに含められません。' : '残高と予定にない支出の目安に入れる'}
             disabled={draft.breakdown}
             checked={draft.include_in_cashflow}
             onChange={(v) => onDraft({ ...draft, include_in_cashflow: v })}

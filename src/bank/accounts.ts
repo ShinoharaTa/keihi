@@ -149,6 +149,7 @@ export function updateAccount(db: Db, id: string, patch: AccountSettings, by: { 
   return tx(db, () => {
     const cur = getAccount(db, id);
     if (!cur) throw new AccountError(404, 'not_found');
+    if (cur.kind === 'card' && patch.breakdown) throw new AccountError(400, 'card_breakdown');
     if (patch.breakdown ?? (cur.breakdown === 1)) {
       if (patch.includeInCashflow) throw new AccountError(400, 'breakdown_in_cashflow');
       patch = { ...patch, includeInCashflow: false };

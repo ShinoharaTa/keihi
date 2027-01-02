@@ -251,3 +251,17 @@ test('内訳とカードに同額の明細があっても、領収書はカー�
   const receipt = doc('2026-10-15', 3000);
   assert.deepEqual(runMatching(db, T0).map((m) => [m.bank_txn_id, m.document_id]), [[payment, receipt]]);
 });
+
+for (const manual of [false, true]) {
+  test(`内訳に変更した口座の領収書は${manual ? '手動確定ならそのまま' : '自動ならカード側で再照合できる'}`, async () => {
+    const wallet = account('Amazon', 'wallet');
+    const item = txn(wallet, '2026-10-15', 3000);
+    const receipt = doc('2026-10-15', 3000);
+    if (manual) await call('POST', `/api/bank_txns/${item}/matches`, 201, { document_id: receipt });
+    else assert.equal(runMatching(db, T0)[0].bank_txn_id, item);
+    updateAccountSettings(db, wallet, { breakdown: true, includeInCashflow: false }, NOW);
+    const payment = txn(account('カード', 'card'), '2026-10-15', 3000);
+    assert.deepEqual(runMatching(db, T0).map((m) => [m.bank_txn_id, m.document_id]), manual ? [] : [[payment, receipt]]);
+    assert.deepEqual(runMatching(db, T0), []);
+  });
+}

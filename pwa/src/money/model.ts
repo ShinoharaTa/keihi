@@ -293,7 +293,8 @@ export const ERROR_TEXT: Record<string, string> = {
   invalid_category_for_direction: 'この分類は、選んだ収支（支出・収入）の予定には使えません。',
   invalid_recurrence: '周期が正しくありません（「3か月ごと」はサーバーの更新後に使えます）。',
   invalid_pattern: '摘要の文字が正しくありません。',
-  breakdown_in_cashflow: '見通しに含めるには、内訳の設定をオフにしてください。',
+  card_breakdown: 'カードの口座は支払いの内訳にできません。',
+  breakdown_in_cashflow: '見通しに含めるには、「ほかの支払いの内訳として扱う」をオフにしてください。',
   invalid_card_settlement_account_id: '引落元の口座が正しくありません。',
   invalid_card_settlement_pattern: '引落の摘要の文字は1〜200文字で入れてください。',
   unknown_account: '口座が見つかりません。',
@@ -713,6 +714,11 @@ export const accountDraft = (a: Account): AccountDraft => ({
   card_settlement_account_id: a.card_settlement_account_id ?? '',
   card_settlement_pattern: a.card_settlement_pattern ?? '',
 });
+
+// 保存前に切替を取り消したら、元の口座の設定に戻す。保存済みの内訳を解除しても見通しはオフのまま。
+export function toggleBreakdown(a: Account, draft: AccountDraft, breakdown: boolean): AccountDraft {
+  return { ...draft, breakdown, include_in_cashflow: breakdown ? false : a.breakdown ? draft.include_in_cashflow : a.include_in_cashflow };
+}
 
 // PATCH /api/accounts/:id の本文。変わった項目だけ。カード以外は引落の設定を送らない。
 export function accountPatch(a: Account, d: AccountDraft): Record<string, unknown> {

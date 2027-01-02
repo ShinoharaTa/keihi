@@ -285,6 +285,36 @@ describe('内訳の口座', () => {
     assert.equal(expensesSummary(db, ['2026-11']).total.amount, 3000);
   });
 
+  test('カードを内訳にする変更は拒否し、引落を除いた利用額が残る', async () => {
+    const card = account('credit_card:1').id;
+    await patch(card, { card_settlement_account_id: bankId(), card_settlement_pattern: 'Amazon' });
+    add(card, 'expense');
+    add(bankId(), 'expense');
+    assert.equal(detectTransfers(db, { windowDays: 3, now: T0 })[0].kind, 'card_settlement');
+    assert.equal((await patch(card, { breakdown: true })).status, 400);
+    assert.equal(buildOverview(db, { today: '2026-11-06' }).this_month.expense, 3000);
+  });
+
+  for (const side of ['expense', 'income'] as const) {
+    test(`内訳解除後も新しい振替だけが有効（元の明細は ${side}）`, async () => {
+      await sync();
+      const original = account('wallet:7').id;
+      const first = add(original, side);
+      add(bankId(), side === 'expense' ? 'income' : 'expense');
+      const detect = () => detectTransfers(db, { windowDays: 3, now: T0 });
+      assert.equal(detect().length, 1);
+      await patch(original, { breakdown: true });
+      const other = account('wallet:3').id;
+      await patch(other, { breakdown: false });
+      add(other, side);
+      assert.equal(detect().length, 1);
+      await patch(original, { breakdown: false });
+      assert.deepEqual(detect(), []);
+      const page = await (await req('/api/bank_txns?excluded=0')).json() as TxnPage;
+      assert.deepEqual(page.items.map((t) => t.id), [first.id]);
+    });
+  }
+
   test('振替検出後に内訳に変えても相手の入金が戻る', async () => {
     await sync();
     const id = account('wallet:7').id;

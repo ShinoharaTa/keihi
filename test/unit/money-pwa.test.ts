@@ -8,6 +8,8 @@ import type { ViteDevServer } from 'vite';
 import { areaPoints, gapLineChart, lineChart, niceTicks, pairBars, pct, spans, stackBars, xAt, yScale, type Plot } from '../../pwa/src/money/chart.ts';
 import {
   accountPatch,
+  accountDraft,
+  toggleBreakdown,
   addMonth,
   applyMatches,
   applyRuleLocally,
@@ -681,6 +683,14 @@ describe('前からある純関数', () => {
     assert.match(draftError({ ...d, end_date: '2026-11-05' })!, /最初の支払日より後/);
     assert.match(draftError({ ...d, name: 'あ'.repeat(201) })!, /200文字/);
     assert.equal(emptyDraft(TODAY, 'in').category, 'income');
+  });
+  test('未保存の内訳を取り消すと変更はなく、保存済みの内訳を解除しても見通しには戻らない', () => {
+    const a = account();
+    const on = toggleBreakdown(a, accountDraft(a), true);
+    assert.equal(on.include_in_cashflow, false);
+    assert.deepEqual(accountPatch(a, toggleBreakdown(a, on, false)), {});
+    const saved = account({ breakdown: true, include_in_cashflow: false });
+    assert.deepEqual(accountPatch(saved, toggleBreakdown(saved, accountDraft(saved), false)), { breakdown: false });
   });
   test('口座の PATCH は変わった項目だけ。カード以外は引落の設定を送らない。引落元は銀行だけ', () => {
     const base = { breakdown: false, default_tag: card.default_tag, include_in_cashflow: true, mcp_visibility: card.mcp_visibility, active: true, card_settlement_account_id: 'A1', card_settlement_pattern: 'ラクテンカード' };
@@ -1521,10 +1531,13 @@ describe('SSR スナップショット', () => {
     const withStatus = mm.withStatus as unknown as (a: Account[], s: BankStatus[]) => unknown[];
     const accounts = [account(), card, wallet, bareCard];
     const draft = { breakdown: false, default_tag: 'unset', include_in_cashflow: true, mcp_visibility: 'summary', active: true, card_settlement_account_id: 'A1', card_settlement_pattern: 'ラクテンカード' };
-    const out = [
+    const views = [
       html(m.AccountsView!, { rows: withStatus(accounts, status), today: TODAY, accounts, usage: { C1: 36420, C2: 0 }, edit: { id: 'C1', draft, open: true }, busy: false, onOpen: noop, onDraft: noop, onSave: noop }),
       html(m.AccountsView!, { rows: withStatus([wallet], status), today: TODAY, accounts: [wallet], edit: { id: 'W1', draft: { ...draft, default_tag: 'private', mcp_visibility: 'none', include_in_cashflow: false }, open: true }, busy: false, onOpen: noop, onDraft: noop, onSave: noop }),
-    ].join('\n');
+    ];
+    assert.doesNotMatch(views[0], /ほかの支払いの内訳として扱う/);
+    assert.match(views[1], /ほかの支払いの内訳として扱う/);
+    const out = views.join('\n');
     const result = {
       csv_import_id: 'I1', parser: 'paypay', rows_total: 30, rows_new: 25, rows_merged: 1, rows_skipped_points: 4, rows_error: 2,
       errors: [{ line: 10, reason: 'invalid_date' }, { line: 12, reason: 'mystery' }], date_range: { from: '2026-10-01', to: '2026-10-31' },

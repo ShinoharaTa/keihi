@@ -178,13 +178,14 @@ function loadExpenseTxns(db: Db): MatchTxn[] {
   return db.prepare(`${TXN_SELECT} WHERE t.side = 'expense' AND a.active = 1 ORDER BY t.txn_date, t.id`).all() as MatchTxn[];
 }
 
-type LatestRow = TxnMatchRow & { txn_amount: number };
+type LatestRow = TxnMatchRow & { txn_amount: number; breakdown?: number | null };
 
 // 組ごとの最新の行（明細の金額付き）。
 function loadLatestRows(db: Db): LatestRow[] {
   return db
     .prepare(
-      `SELECT m.*, t.amount AS txn_amount FROM txn_matches m JOIN bank_txns t ON t.id = m.bank_txn_id
+      `SELECT m.*, t.amount AS txn_amount, a.breakdown FROM txn_matches m JOIN bank_txns t ON t.id = m.bank_txn_id
+       JOIN money_accounts a ON a.id = t.account_id
        WHERE m.seq = (SELECT max(seq) FROM txn_matches x WHERE x.bank_txn_id = m.bank_txn_id AND x.document_id = m.document_id)
        ORDER BY m.seq`,
     )
@@ -288,7 +289,8 @@ function loadContext(db: Db, windows: MatchWindows): Ctx {
     const l = linksByTxn.get(r.bank_txn_id);
     if (l) l.push(r);
     else linksByTxn.set(r.bank_txn_id, [r]);
-    linkedDocs.add(r.document_id);
+    // 内訳に自動で付いた証憑は支払い側で再照合できるようにする。人の確定は維持する。
+    if (r.state !== 'auto' || r.breakdown !== 1) linkedDocs.add(r.document_id);
   }
   const docsByAmount = new Map<number, DocValue[]>();
   for (const d of docs.values()) {
